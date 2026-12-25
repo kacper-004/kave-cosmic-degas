@@ -86,7 +86,7 @@ class ProfilerPage extends StatelessWidget {
                   CosmicSwitchTile(
                     icon: Icons.slow_motion_video_rounded,
                     title: 'Idle FPS Auto-Drop',
-                    subtitle: 'Not working on degas yet',
+                    subtitle: 'Drop to 60 Hz when idle (<25% GPU), wake on touch',
                     badge: profiler.idleFpsEnabled
                         ? '${(profiler.idleFpsTimeoutMs / 1000).toStringAsFixed(1)}s'
                         : 'Off',
@@ -185,7 +185,9 @@ class ProfilerPage extends StatelessWidget {
                         ),
                         const SizedBox(height: 12),
                         CosmicPillSelector<RefreshRateMode>(
-                          options: RefreshRateMode.values,
+                          options: RefreshRateMode.values
+                              .where((m) => m != RefreshRateMode.auto)
+                              .toList(),
                           selected: profiler.refreshRateMode,
                           labelBuilder: (m) => m.label,
                           onSelected: controller.setRefreshRateMode,

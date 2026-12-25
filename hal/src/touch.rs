@@ -82,6 +82,10 @@ impl TouchDriver {
         data.len = 1;
         data.data[0] = (value.clamp(0, 255)) as u8;
         let rc = unsafe { libc::ioctl(fd, TOUCH_IOCTL, &mut data as *mut CommonData) };
+        eprintln!(
+            "touch: mode={mode} value={value} rc={rc} err={}",
+            if rc == 0 { 0 } else { std::io::Error::last_os_error().raw_os_error().unwrap_or(0) }
+        );
         if rc == 0 {
             return true;
         }

@@ -452,10 +452,19 @@ fn force_display_mode(mode: &str) {
     let Some(fps) = mode.strip_prefix("hz").and_then(|v| v.parse::<u32>().ok()) else {
         return;
     };
-    let Ok(out) = Command::new("/system/bin/dumpsys").arg("display").output() else {
-        return;
-    };
-    let Some(index) = sf_mode_index(&String::from_utf8_lossy(&out.stdout), fps) else {
+    pin_fps(fps);
+}
+
+pub fn pin_fps(fps: u32) {
+    // The mode list is fixed for a panel, so read it once to keep wake-up quick.
+    static MODES: OnceLock<String> = OnceLock::new();
+    let cached = MODES.get().cloned().or_else(|| {
+        let out = Command::new("/system/bin/dumpsys").arg("display").output().ok()?;
+        let dump = String::from_utf8_lossy(&out.stdout).into_owned();
+        sf_mode_index(&dump, 60)?;
+        Some(MODES.get_or_init(|| dump).clone())
+    });
+    let Some(index) = cached.and_then(|dump| sf_mode_index(&dump, fps)) else {
         return;
     };
     let _ = Command::new("/system/bin/service")
@@ -464,6 +473,10 @@ fn force_display_mode(mode: &str) {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
+}
+
+pub fn gpu_busy_pct() -> i32 {
+    read_int_from_node(GPU_BUSY_PATH).unwrap_or(0)
 }
 
 /// Re-applies the saved refresh rate once the system has finished booting.

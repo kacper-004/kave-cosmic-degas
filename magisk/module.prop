@@ -2,5 +2,5 @@ id=kave_cosmic_degas
 name=Kave Cosmic (Xiaomi 14T)
 version=0.2.0-degas
 versionCode=2
-author=hoshikv, degas port
+author=hoshikv, port by KacperPorts
 description=Kave Cosmic HAL and app for Xiaomi 14T (MT6897)

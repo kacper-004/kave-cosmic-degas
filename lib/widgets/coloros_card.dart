@@ -99,7 +99,8 @@ class CosmicFooter extends StatelessWidget {
       padding: const EdgeInsets.only(top: 24, bottom: 8),
       child: Center(
         child: Text(
-          'made by hoshikv · MIT License',
+          'made by hoshikv · port by KacperPorts · MIT License',
+          textAlign: TextAlign.center,
           style: theme.textTheme.labelSmall?.copyWith(
             fontSize: 12,
             letterSpacing: 0.2,
