@@ -69,6 +69,7 @@ struct BinderApi {
     start_pool: FnStartPool,
     join_pool: FnJoinPool,
     add_service: FnAddService,
+    calling_uid: unsafe extern "C" fn() -> u32,
 }
 
 unsafe impl Send for BinderApi {}
@@ -105,6 +106,7 @@ fn init_binder_api() -> Option<&'static BinderApi> {
             start_pool: load_sym(handle, c"ABinderProcess_startThreadPool")?,
             join_pool: load_sym(handle, c"ABinderProcess_joinThreadPool")?,
             add_service: load_sym(handle, c"AServiceManager_addService")?,
+            calling_uid: load_sym(handle, c"AIBinder_getCallingUid")?,
         }
     };
     let _ = BINDER.set(api);
@@ -235,6 +237,23 @@ unsafe extern "C" fn on_create(_args: *mut c_void) -> *mut c_void {
 
 unsafe extern "C" fn on_destroy(_user: *mut c_void) {}
 
+const APP_PACKAGE: &str = "com.kave.cosmic.kave_cosmic";
+
+/// Any untrusted app may reach the service (see sepolicy.rule), so the HAL
+/// only answers root and the Kave Cosmic app itself.
+fn caller_allowed(uid: u32) -> bool {
+    if uid == 0 {
+        return true;
+    }
+    let Ok(list) = std::fs::read_to_string("/data/system/packages.list") else {
+        return false;
+    };
+    list.lines().any(|line| {
+        let mut f = line.split_whitespace();
+        f.next() == Some(APP_PACKAGE) && f.next().and_then(|u| u.parse().ok()) == Some(uid)
+    })
+}
+
 unsafe extern "C" fn on_transact(
     _binder: *mut AIBinder,
     code: u32,
@@ -244,6 +263,9 @@ unsafe extern "C" fn on_transact(
     let Some(api) = BINDER.get() else {
         return STATUS_UNKNOWN_TRANSACTION;
     };
+    if !caller_allowed(unsafe { (api.calling_uid)() }) {
+        return -1; // STATUS_PERMISSION_DENIED
+    }
 
     match code {
         TX_GET_STATE_JSON => {
@@ -354,6 +376,9 @@ fn main() {
                     })
                     .unwrap_or_else(|| "balanced".to_string());
                 if system_ctrl::sync_coloros_power_mode_force(&profile) {
+                    if let Ok(g) = runtime().lock() {
+                        system_ctrl::reapply_refresh_rate(&g.state);
+                    }
                     break;
                 }
             }

@@ -433,6 +433,50 @@ pub fn sync_coloros_power_mode_force(profile: &str) -> bool {
     ok
 }
 
+/// SurfaceFlinger mode index for `fps`: DisplayManager ids are 1-based.
+fn sf_mode_index(dump: &str, fps: u32) -> Option<u32> {
+    dump.split("id=").skip(1).find_map(|entry| {
+        let id: u32 = entry.split(',').next()?.trim().parse().ok()?;
+        let rest = entry.split("fps=").nth(1)?;
+        let end = rest
+            .find(|c: char| !c.is_ascii_digit() && c != '.')
+            .unwrap_or(rest.len());
+        let hz: f32 = rest[..end].parse().ok()?;
+        (hz.round() as u32 == fps).then(|| id.checked_sub(1)).flatten()
+    })
+}
+
+/// ColorOS ignores min/peak settings for 90/144 Hz, so pin the panel mode in
+/// SurfaceFlinger. There is no release call: "auto" returns after a reboot.
+fn force_display_mode(mode: &str) {
+    let Some(fps) = mode.strip_prefix("hz").and_then(|v| v.parse::<u32>().ok()) else {
+        return;
+    };
+    let Ok(out) = Command::new("/system/bin/dumpsys").arg("display").output() else {
+        return;
+    };
+    let Some(index) = sf_mode_index(&String::from_utf8_lossy(&out.stdout), fps) else {
+        return;
+    };
+    let _ = Command::new("/system/bin/service")
+        .args(["call", "SurfaceFlinger", "1035", "i32", &index.to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+/// Re-applies the saved refresh rate once the system has finished booting.
+pub fn reapply_refresh_rate(state_val: &serde_json::Value) {
+    if let Some(mode) = state_val
+        .get("profiler")
+        .and_then(|p| p.get("refresh_rate_mode"))
+        .and_then(|v| v.as_str())
+    {
+        force_display_mode(mode);
+    }
+}
+
 fn apply_refresh_rate(mode: &str, idle_fps_enabled: bool) {
     let key_state = format!("{mode}:{idle_fps_enabled}");
     if let Ok(mut last) = LAST_REFRESH_MODE.lock() {
@@ -470,6 +514,7 @@ fn apply_refresh_rate(mode: &str, idle_fps_enabled: bool) {
             put_setting("system", "peak_refresh_rate", "144.0");
         }
     }
+    force_display_mode(mode);
 }
 
 /// Applies screen-state-aware GPU floor & CPU boost. Charging is deliberately
@@ -485,7 +530,51 @@ pub fn apply_screen_dependent(state_val: &serde_json::Value, screen_on: bool) {
         .unwrap_or("balanced");
     let flag = |k: &str| p.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
     set_gpu_floor(flag("gpu_freq_lock_enabled") && screen_on);
+    apply_charging(state_val, screen_on);
     apply_cpu(profile, flag("cpu_boost_enabled"), screen_on);
+}
+
+const CHARGECTL_MODULE: &str = "/data/adb/modules/chargectl";
+const CHARGECTL_DIR: &str = "/data/adb/chargectl";
+static LAST_CHARGE: Mutex<Option<&str>> = Mutex::new(None);
+
+/// Mode to hand to KPCore. With "Apply When = Screen Off", 33W and MAX are
+/// held at 18W while the screen is on.
+fn charge_mode(speed: &str, scope: &str, screen_on: bool) -> &'static str {
+    let mode = match speed {
+        "18w" | "slow_18w" => "w18",
+        "33w" | "normal_33w" => "w33",
+        "max" | "fast_67w" | "max_90w" => "max",
+        _ => "auto",
+    };
+    if screen_on && scope == "screen_off" && matches!(mode, "w33" | "max") {
+        "w18"
+    } else {
+        mode
+    }
+}
+
+/// Charging is driven by the KPCore (chargectl) module, which owns the nodes
+/// and the battery temperature guard. The HAL writes only when the wanted mode
+/// changes, so a boot never overrides KPCore.
+fn apply_charging(state_val: &serde_json::Value, screen_on: bool) {
+    let p = &state_val["profiler"];
+    let mode = charge_mode(
+        p["charging_speed"].as_str().unwrap_or("auto"),
+        p["charging_speed_scope"].as_str().unwrap_or("screen_off"),
+        screen_on,
+    );
+    let Ok(mut last) = LAST_CHARGE.lock() else {
+        return;
+    };
+    let changed = last.is_some_and(|previous| previous != mode);
+    *last = Some(mode);
+    let installed = Path::new(CHARGECTL_MODULE).is_dir()
+        && !Path::new(CHARGECTL_MODULE).join("disable").exists();
+    if changed && installed {
+        let _ = fs::remove_file(format!("{CHARGECTL_DIR}/lim_ma"));
+        write_node(&format!("{CHARGECTL_DIR}/mode"), mode);
+    }
 }
 
 pub fn apply_profiler_json(state_val: &serde_json::Value) {

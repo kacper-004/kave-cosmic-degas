@@ -20,11 +20,10 @@ jobs:
       - run: flutter pub get && flutter build apk --release --target-platform android-arm64
       - run: |
           M=out/module
-          mkdir -p $M/bin $M/system/system_ext/priv-app/KaveCosmic $M/system/system_ext/etc/permissions
-          cp magisk/module.prop magisk/sepolicy.rule magisk/service.sh $M/
+          mkdir -p $M/bin $M/apk
+          cp magisk/module.prop magisk/sepolicy.rule magisk/service.sh magisk/customize.sh magisk/uninstall.sh $M/
           cp hal/target/aarch64-linux-android/release/kave-cosmic-hal $M/bin/
-          cp build/app/outputs/flutter-apk/app-release.apk $M/system/system_ext/priv-app/KaveCosmic/KaveCosmic.apk
-          cp deploy/system_ext/etc/permissions/*.xml $M/system/system_ext/etc/permissions/
+          cp build/app/outputs/flutter-apk/app-release.apk $M/apk/KaveCosmic.apk
           mkdir -p $M/META-INF/com/google/android
           curl -fsSL https://raw.githubusercontent.com/topjohnwu/Magisk/master/scripts/module_installer.sh -o $M/META-INF/com/google/android/update-binary
           echo "#MAGISK" > $M/META-INF/com/google/android/updater-script
