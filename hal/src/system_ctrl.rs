@@ -547,11 +547,8 @@ pub fn apply_screen_dependent(state_val: &serde_json::Value, screen_on: bool) {
     apply_cpu(profile, flag("cpu_boost_enabled"), screen_on);
 }
 
-const CHARGECTL_MODULE: &str = "/data/adb/modules/chargectl";
-const CHARGECTL_DIR: &str = "/data/adb/chargectl";
-static LAST_CHARGE: Mutex<Option<&str>> = Mutex::new(None);
-
-/// Mode to hand to KPCore. With "Apply When = Screen Off", 33W and MAX are
+const CHARGE_DIR: &str = "/data/adb/kave_charge";
+/// Mode for charge.sh. With "Apply When = Screen Off", 33W and MAX are
 /// held at 18W while the screen is on.
 fn charge_mode(speed: &str, scope: &str, screen_on: bool) -> &'static str {
     let mode = match speed {
@@ -567,9 +564,8 @@ fn charge_mode(speed: &str, scope: &str, screen_on: bool) -> &'static str {
     }
 }
 
-/// Charging is driven by the KPCore (chargectl) module, which owns the nodes
-/// and the battery temperature guard. The HAL writes only when the wanted mode
-/// changes, so a boot never overrides KPCore.
+/// charge.sh owns the charging nodes and the battery temperature guard;
+/// the HAL only tells it which mode the user wants.
 fn apply_charging(state_val: &serde_json::Value, screen_on: bool) {
     let p = &state_val["profiler"];
     let mode = charge_mode(
@@ -577,17 +573,8 @@ fn apply_charging(state_val: &serde_json::Value, screen_on: bool) {
         p["charging_speed_scope"].as_str().unwrap_or("screen_off"),
         screen_on,
     );
-    let Ok(mut last) = LAST_CHARGE.lock() else {
-        return;
-    };
-    let changed = last.is_some_and(|previous| previous != mode);
-    *last = Some(mode);
-    let installed = Path::new(CHARGECTL_MODULE).is_dir()
-        && !Path::new(CHARGECTL_MODULE).join("disable").exists();
-    if changed && installed {
-        let _ = fs::remove_file(format!("{CHARGECTL_DIR}/lim_ma"));
-        write_node(&format!("{CHARGECTL_DIR}/mode"), mode);
-    }
+    let _ = fs::create_dir_all(CHARGE_DIR);
+    let _ = fs::write(format!("{CHARGE_DIR}/mode"), mode);
 }
 
 pub fn apply_profiler_json(state_val: &serde_json::Value) {

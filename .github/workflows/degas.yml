@@ -21,7 +21,7 @@ jobs:
       - run: |
           M=out/module
           mkdir -p $M/bin $M/apk
-          cp magisk/module.prop magisk/sepolicy.rule magisk/service.sh magisk/customize.sh magisk/uninstall.sh $M/
+          cp magisk/module.prop magisk/sepolicy.rule magisk/service.sh magisk/customize.sh magisk/uninstall.sh magisk/charge.sh $M/
           cp hal/target/aarch64-linux-android/release/kave-cosmic-hal $M/bin/
           cp build/app/outputs/flutter-apk/app-release.apk $M/apk/KaveCosmic.apk
           mkdir -p $M/META-INF/com/google/android

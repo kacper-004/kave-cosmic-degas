@@ -25,14 +25,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('TOUCH ENGINE'), findsOneWidget);
-    expect(find.text('Touch Sampling Rate'), findsOneWidget);
-    expect(controller.touch.samplingRate, TouchSamplingRate.hz240);
-
-    // Tap 500 Hz selector
-    await tester.tap(find.text('500 Hz').first);
-    await tester.pumpAndSettle();
-    expect(controller.touch.samplingRate, TouchSamplingRate.hz500);
-
     // Toggle Double Tap to Wake off
     expect(controller.touch.doubleTapToWake, isTrue);
     await tester.tap(find.text('Double Tap to Wake'));
@@ -80,7 +72,7 @@ void main() {
     expect(find.text('QUICK PRESETS'), findsOneWidget);
 
     await tester.scrollUntilVisible(
-      find.text('made by hoshikv · MIT License'),
+      find.text('made by hoshikv · port by KacperPorts · MIT License'),
       300,
       scrollable: find.byType(Scrollable).last,
     );
