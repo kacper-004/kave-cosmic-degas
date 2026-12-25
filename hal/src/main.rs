@@ -310,8 +310,8 @@ unsafe extern "C" fn on_transact(
 fn main() {
     let _ = runtime();
     // Zero-wakeup display power event monitor:
-    // - Screen OFF: releases GPU freq lock (255MHz) & applies screen_off charging speed
-    // - Screen ON: restores GPU freq lock (if enabled) & respects charging scope
+    // - Screen OFF: releases GPU floor and CPU boost
+    // - Screen ON: restores them if enabled
     display_mon::spawn(|screen_on| {
         if let Ok(guard) = runtime().lock() {
             system_ctrl::apply_screen_dependent(&guard.state, screen_on);
@@ -354,7 +354,6 @@ fn main() {
                     })
                     .unwrap_or_else(|| "balanced".to_string());
                 if system_ctrl::sync_coloros_power_mode_force(&profile) {
-                    system_ctrl::restrict_play_store_idle();
                     break;
                 }
             }

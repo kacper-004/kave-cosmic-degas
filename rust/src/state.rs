@@ -59,6 +59,7 @@ pub enum RefreshRateMode {
     Hz60,
     Hz90,
     Hz120,
+    Hz144,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

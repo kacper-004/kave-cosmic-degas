@@ -13,15 +13,13 @@ use crate::touch::{
 pub const STATE_DIR: &str = "/data/vendor/kave_cosmic";
 pub const STATE_FILE: &str = "/data/vendor/kave_cosmic/state.json";
 pub const IDLE_FPS_CONF: &str = "/data/vendor/kave_cosmic/idle_fps.conf";
-pub const CHARGING_OVERRIDE_CONF: &str = "/data/vendor/kave_cosmic/charging_override";
 pub const FREEZER_CONF: &str = "/data/vendor/kave_cosmic/freezer.conf";
 pub const FREEZER_WHITELIST_PATH: &str = "/data/vendor/urcc/freezer_whitelist.txt";
 
 const SCONFIG_PATH: &str = "/sys/class/thermal/thermal_message/sconfig";
 const BOARD_TEMP_PATH: &str = "/sys/class/thermal/thermal_message/board_sensor_temp";
 const DISPLAY_TEMP_PATH: &str = "/sys/class/thermal/thermal_message/display_therm_temp";
-const CPU_LOADING_PATH: &str = "/dev/urcc_cpu_loading";
-const GPU_BUSY_PATH: &str = "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage";
+const GPU_BUSY_PATH: &str = "/sys/kernel/ged/hal/gpu_utilization";
 const FREEZER_PROCS_PATH: &str = "/dev/freezer/idle_frozen/cgroup.procs";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -111,10 +109,39 @@ fn read_board_temp_c() -> f32 {
     0.0
 }
 
+/// CPU load from /proc/stat deltas (no vendor node on MT6897).
+fn read_cpu_load_pct() -> i32 {
+    static PREV: Mutex<(u64, u64)> = Mutex::new((0, 0));
+    let Ok(stat) = fs::read_to_string("/proc/stat") else {
+        return 0;
+    };
+    let v: Vec<u64> = stat
+        .lines()
+        .next()
+        .unwrap_or("")
+        .split_whitespace()
+        .skip(1)
+        .take(8)
+        .filter_map(|x| x.parse().ok())
+        .collect();
+    if v.len() < 5 {
+        return 0;
+    }
+    let total: u64 = v.iter().sum();
+    let idle = v[3] + v[4];
+    let Ok(mut prev) = PREV.lock() else { return 0 };
+    let dt = total.saturating_sub(prev.0);
+    let di = idle.saturating_sub(prev.1);
+    *prev = (total, idle);
+    if dt == 0 {
+        0
+    } else {
+        (100 * dt.saturating_sub(di) / dt) as i32
+    }
+}
+
 pub fn read_telemetry(touch: &TouchDriver) -> TelemetrySnapshot {
-    let cpu_load_pct = read_int_from_node(CPU_LOADING_PATH)
-        .unwrap_or(0)
-        .clamp(0, 100);
+    let cpu_load_pct = read_cpu_load_pct().clamp(0, 100);
     let gpu_busy_pct = read_int_from_node(GPU_BUSY_PATH)
         .unwrap_or(0)
         .clamp(0, 100);
@@ -229,17 +256,94 @@ pub fn apply_touch_json(touch: &TouchDriver, state_val: &serde_json::Value) {
     let _ = (active_en, expert_en, touch::TOUCH_PATH);
 }
 
-const CHARGE_CURRENT_PATH: &str = "/sys/class/power_supply/battery/constant_charge_current";
-const CHARGE_CTRL_LIMIT_PATH: &str = "/sys/class/power_supply/battery/charge_control_limit";
+// MT6897 (degas): GPU is driven by MediaTek GED, clocks are selected by OPP index
+// (0 = fastest). devfreq uses a "dummy" governor, so min/max_freq writes are useless.
+const GED_FLOOR_PATH: &str = "/sys/kernel/ged/hal/custom_boost_gpu_freq";
+const GED_LEVEL_COUNT_PATH: &str = "/sys/kernel/ged/hal/total_gpu_freq_level_count";
+const GPU_OPP_TABLE_PATH: &str = "/proc/gpufreqv2/gpu_working_opp_table";
+const GPU_LOCK_FLOOR_KHZ: u32 = 700_000;
+static GPU_FLOOR_ACTIVE: Mutex<bool> = Mutex::new(false);
 
-// Verified peridot Adreno KGSL devfreq nodes (zero force_* flags to avoid active/idle drain!)
-const GPU_MIN_FREQ_PATH: &str = "/sys/class/kgsl/kgsl-3d0/devfreq/min_freq";
-const GPU_MAX_FREQ_PATH: &str = "/sys/class/kgsl/kgsl-3d0/devfreq/max_freq";
-const GPU_DEF_PWRLEVEL_PATH: &str = "/sys/class/kgsl/kgsl-3d0/default_pwrlevel";
-const GPU_MIN_FREQ_STOCK: &str = "255000000\n";
-const GPU_MAX_FREQ_STOCK: &str = "900000000\n";
-const GPU_MIN_FREQ_LOCKED: &str = "684000000\n";
-const GPU_MAX_FREQ_LOCKED: &str = "1000000000\n";
+/// Index of the first OPP at or below `GPU_LOCK_FLOOR_KHZ`.
+fn gpu_floor_index() -> Option<usize> {
+    let table = fs::read_to_string(GPU_OPP_TABLE_PATH).ok()?;
+    table.lines().find_map(|line| {
+        let (idx, rest) = line.trim().strip_prefix('[')?.split_once(']')?;
+        let freq = rest.split("freq:").nth(1)?.split(',').next()?.trim();
+        (freq.parse::<u32>().ok()? <= GPU_LOCK_FLOOR_KHZ)
+            .then(|| idx.trim().parse().ok())
+            .flatten()
+    })
+}
+
+fn set_gpu_floor(enable: bool) {
+    let Ok(mut active) = GPU_FLOOR_ACTIVE.lock() else {
+        return;
+    };
+    if enable {
+        if let Some(idx) = gpu_floor_index() {
+            write_node(GED_FLOOR_PATH, &idx.to_string());
+            *active = true;
+        }
+    } else if *active {
+        // Only undo our own floor; never touch GED otherwise.
+        if let Some(n) = read_int_from_node(GED_LEVEL_COUNT_PATH).filter(|n| *n > 0) {
+            write_node(GED_FLOOR_PATH, &(n - 1).to_string());
+            *active = false;
+        }
+    }
+}
+
+/// CPU tuning nodes touched by the HAL; their values at HAL start are "stock".
+const CPU_NODES: [&str; 7] = [
+    "/sys/devices/system/cpu/cpufreq/policy0/sugov_ext/down_rate_limit_us",
+    "/sys/devices/system/cpu/cpufreq/policy4/sugov_ext/down_rate_limit_us",
+    "/sys/devices/system/cpu/cpufreq/policy7/sugov_ext/down_rate_limit_us",
+    "/dev/cpuctl/top-app/cpu.uclamp.min",
+    "/dev/cpuctl/top-app/cpu.uclamp.latency_sensitive",
+    "/dev/cpuctl/foreground/cpu.uclamp.min",
+    "/dev/cpuctl/foreground/cpu.uclamp.latency_sensitive",
+];
+static STOCK: OnceLock<Vec<Option<String>>> = OnceLock::new();
+
+fn stock_values() -> &'static [Option<String>] {
+    STOCK.get_or_init(|| {
+        CPU_NODES
+            .iter()
+            .map(|p| fs::read_to_string(p).ok().map(|s| s.trim().to_string()))
+            .collect()
+    })
+}
+
+fn apply_cpu(profile: &str, cpu_boost: bool, screen_on: bool) {
+    let stock = stock_values();
+    // (governor down-rate hold us, top-app uclamp.min, foreground uclamp.min)
+    let boost = match (profile, cpu_boost) {
+        ("pro_gamer", _) => Some(("20000", "45", "25")),
+        ("performance", _) => Some(("12000", "35", "15")),
+        ("battery", false) => None,
+        (_, true) => Some(("4000", "25", "15")),
+        _ => None,
+    };
+    match boost.filter(|_| screen_on) {
+        Some((hold, top, fg)) => {
+            for path in &CPU_NODES[..3] {
+                write_node(path, hold);
+            }
+            write_node(CPU_NODES[3], top);
+            write_node(CPU_NODES[4], "1");
+            write_node(CPU_NODES[5], fg);
+            write_node(CPU_NODES[6], "1");
+        }
+        None => {
+            for (path, value) in CPU_NODES.iter().zip(stock) {
+                if let Some(value) = value {
+                    write_node(path, value);
+                }
+            }
+        }
+    }
+}
 
 fn put_setting(ns: &str, key: &str, val: &str) -> bool {
     Command::new("/system/bin/cmd")
@@ -329,33 +433,6 @@ pub fn sync_coloros_power_mode_force(profile: &str) -> bool {
     ok
 }
 
-const PLAYSTORE_IDLE_MARKER: &str = "/data/vendor/kave_cosmic/.playstore_idle_tuned";
-
-pub fn restrict_play_store_idle() {
-    if std::path::Path::new(PLAYSTORE_IDLE_MARKER).exists() {
-        return;
-    }
-    let a = Command::new("/system/bin/cmd")
-        .args(["appops", "set", "com.android.vending", "RUN_ANY_IN_BACKGROUND", "ignore"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    let b = Command::new("/system/bin/cmd")
-        .args(["appops", "set", "com.android.vending", "WAKE_LOCK", "ignore"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if a && b {
-        let _ = std::fs::write(PLAYSTORE_IDLE_MARKER, "1\n");
-    }
-}
-
 fn apply_refresh_rate(mode: &str, idle_fps_enabled: bool) {
     let key_state = format!("{mode}:{idle_fps_enabled}");
     if let Ok(mut last) = LAST_REFRESH_MODE.lock() {
@@ -375,6 +452,11 @@ fn apply_refresh_rate(mode: &str, idle_fps_enabled: bool) {
             put_setting("system", "min_refresh_rate", "90.0");
             put_setting("system", "peak_refresh_rate", "90.0");
         }
+        "hz144" => {
+            put_setting("secure", "oplus_customize_screen_refresh_rate", "0");
+            put_setting("system", "min_refresh_rate", "144.0");
+            put_setting("system", "peak_refresh_rate", "144.0");
+        }
         "hz120" => {
             // Exact b88dc9a gold pipeline: oplus_rr=0, min_refresh_rate=null (28.3ms ColorOS
             // pipelined 120fps choreographer -> 0.00% ring jank), peak_refresh_rate=120.0.
@@ -383,19 +465,16 @@ fn apply_refresh_rate(mode: &str, idle_fps_enabled: bool) {
             put_setting("system", "peak_refresh_rate", "120.0");
         }
         _ => {
-            // Keep gold 120Hz DisplayManager pipeline (oplus_rr=0, min_refresh_rate=null,
-            // peak_refresh_rate=120.0) even when Idle FPS Auto Drop is enabled, because
-            // kave-thermalized idle_fps drives 60Hz idle drops directly via SF mode 1035
-            // without letting DisplayManager randomly downclock mid-animation.
             put_setting("secure", "oplus_customize_screen_refresh_rate", "0");
             delete_setting("system", "min_refresh_rate");
-            put_setting("system", "peak_refresh_rate", "120.0");
+            put_setting("system", "peak_refresh_rate", "144.0");
         }
     }
 }
 
-/// Applies screen-state-aware GPU Freq Lock & Charging Speed (called on config change
-/// and on zero-wakeup display ON/OFF transitions).
+/// Applies screen-state-aware GPU floor & CPU boost. Charging is deliberately
+/// left to the vendor stack: degas node semantics differ from peridot and
+/// writing them would bypass thermal charge throttling.
 pub fn apply_screen_dependent(state_val: &serde_json::Value, screen_on: bool) {
     let Some(p) = state_val.get("profiler") else {
         return;
@@ -404,106 +483,9 @@ pub fn apply_screen_dependent(state_val: &serde_json::Value, screen_on: bool) {
         .get("profile")
         .and_then(|v| v.as_str())
         .unwrap_or("balanced");
-    let gpu_lock = p
-        .get("gpu_freq_lock_enabled")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    let charging_speed = p
-        .get("charging_speed")
-        .and_then(|v| v.as_str())
-        .unwrap_or("auto");
-    let charging_scope = p
-        .get("charging_speed_scope")
-        .and_then(|v| v.as_str())
-        .unwrap_or("screen_off");
-
-    // 1. GPU Freq Lock: ONLY enforce sustained floor when screen is ON;
-    //    always keep full 900 MHz burst headroom so ColorOS Recents blur stays <=7ms,
-    //    and release floor back to 255 MHz on screen OFF for 0 idle drain!
-    if gpu_lock && screen_on {
-        write_node(GPU_MAX_FREQ_PATH, GPU_MAX_FREQ_LOCKED);
-        write_node(GPU_MIN_FREQ_PATH, GPU_MIN_FREQ_LOCKED);
-        write_node(GPU_DEF_PWRLEVEL_PATH, "6\n");
-    } else {
-        write_node(GPU_MIN_FREQ_PATH, GPU_MIN_FREQ_STOCK);
-        write_node(GPU_MAX_FREQ_PATH, GPU_MAX_FREQ_STOCK);
-        // Stock default_pwrlevel=10 (255 MHz) matching cool zero-jank b88dc9a baseline.
-        write_node(GPU_DEF_PWRLEVEL_PATH, "10\n");
-    }
-
-    // 1b. Screen-aware WALT frame-pacing & top-app uclamp:
-    //     - Balanced: exact peridot_cos_fix/gpu ui_smoothness.sh values
-    //       (0ms WALT hold, top-app uclamp.min=25 on Screen ON -> <1% jank & cool).
-    //     - Performance / Pro Gamer: 12-20ms Gold+Prime hold + higher hispeed.
-    //     - Screen OFF: reset all holds & uclamp floor to 0 for 0 idle drain.
-    if screen_on && matches!(profile, "pro_gamer" | "performance") {
-        let hold_us = if profile == "pro_gamer" { "20000\n" } else { "12000\n" };
-        write_node("/sys/devices/system/cpu/cpufreq/policy3/walt/down_rate_limit_us", hold_us);
-        write_node("/sys/devices/system/cpu/cpufreq/policy7/walt/down_rate_limit_us", hold_us);
-        write_node("/sys/devices/system/cpu/cpufreq/policy3/walt/hispeed_load", "60\n");
-        write_node("/sys/devices/system/cpu/cpufreq/policy7/walt/hispeed_load", "60\n");
-        write_node("/sys/devices/system/cpu/cpufreq/policy3/walt/hispeed_freq", "1900800\n");
-        write_node("/sys/devices/system/cpu/cpufreq/policy7/walt/hispeed_freq", "2150400\n");
-        write_node(
-            "/sys/devices/system/cpu/cpu7/core_ctl/min_cpus",
-            if profile == "pro_gamer" { "1\n" } else { "0\n" },
-        );
-        write_node(
-            "/dev/cpuctl/top-app/cpu.uclamp.min",
-            if profile == "pro_gamer" { "45\n" } else { "35\n" },
-        );
-    } else if screen_on && profile == "balanced" {
-        write_node("/sys/devices/system/cpu/cpufreq/policy3/walt/down_rate_limit_us", "0\n");
-        write_node("/sys/devices/system/cpu/cpufreq/policy7/walt/down_rate_limit_us", "0\n");
-        write_node("/sys/devices/system/cpu/cpufreq/policy3/walt/hispeed_load", "85\n");
-        write_node("/sys/devices/system/cpu/cpufreq/policy7/walt/hispeed_load", "85\n");
-        write_node("/sys/devices/system/cpu/cpufreq/policy3/walt/hispeed_freq", "1190400\n");
-        write_node("/sys/devices/system/cpu/cpufreq/policy7/walt/hispeed_freq", "1459200\n");
-        write_node("/sys/devices/system/cpu/cpu7/core_ctl/min_cpus", "0\n");
-        write_node("/dev/cpuctl/top-app/cpu.uclamp.min", "25\n");
-    } else {
-        write_node("/sys/devices/system/cpu/cpufreq/policy3/walt/down_rate_limit_us", "0\n");
-        write_node("/sys/devices/system/cpu/cpufreq/policy7/walt/down_rate_limit_us", "0\n");
-        write_node("/sys/devices/system/cpu/cpufreq/policy3/walt/hispeed_load", "85\n");
-        write_node("/sys/devices/system/cpu/cpufreq/policy7/walt/hispeed_load", "85\n");
-        write_node("/sys/devices/system/cpu/cpufreq/policy3/walt/hispeed_freq", "1190400\n");
-        write_node("/sys/devices/system/cpu/cpufreq/policy7/walt/hispeed_freq", "1459200\n");
-        write_node("/sys/devices/system/cpu/cpu7/core_ctl/min_cpus", "0\n");
-        write_node("/dev/cpuctl/top-app/cpu.uclamp.min", "0\n");
-    }
-
-    // 2. Charging Control Speed (event-driven via cosmic-disp-mon, 0 wakeups):
-    // - Auto:          Screen ON = 15W, Screen OFF = MAX
-    // - 18W:           18W (both ON & OFF)
-    // - 33W / MAX:     if scope == "screen_off" -> Screen ON = 18W, Screen OFF = 33W/MAX
-    //                  if scope == "both"       -> 33W/MAX (both ON & OFF)
-    let effective_speed = match (charging_speed, charging_scope, screen_on) {
-        ("auto", _, true) => "15w",
-        ("auto", _, false) => "max",
-        ("33w" | "normal_33w", "screen_off", true) => "18w",
-        ("max" | "fast_67w" | "max_90w", "screen_off", true) => "18w",
-        (s, _, _) => s,
-    };
-    let _ = fs::create_dir_all(STATE_DIR);
-    write_node(CHARGING_OVERRIDE_CONF, "1\n");
-    match effective_speed {
-        "15w" => {
-            write_node(CHARGE_CTRL_LIMIT_PATH, "0\n");
-            write_node(CHARGE_CURRENT_PATH, "4200000\n");
-        }
-        "18w" | "slow_18w" => {
-            write_node(CHARGE_CTRL_LIMIT_PATH, "0\n");
-            write_node(CHARGE_CURRENT_PATH, "5200000\n");
-        }
-        "33w" | "normal_33w" => {
-            write_node(CHARGE_CTRL_LIMIT_PATH, "0\n");
-            write_node(CHARGE_CURRENT_PATH, "9000000\n");
-        }
-        _ => {
-            write_node(CHARGE_CTRL_LIMIT_PATH, "0\n");
-            write_node(CHARGE_CURRENT_PATH, "16000000\n");
-        }
-    }
+    let flag = |k: &str| p.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+    set_gpu_floor(flag("gpu_freq_lock_enabled") && screen_on);
+    apply_cpu(profile, flag("cpu_boost_enabled"), screen_on);
 }
 
 pub fn apply_profiler_json(state_val: &serde_json::Value) {
@@ -514,10 +496,6 @@ pub fn apply_profiler_json(state_val: &serde_json::Value) {
         .get("profile")
         .and_then(|v| v.as_str())
         .unwrap_or("balanced");
-    let cpu_boost = p
-        .get("cpu_boost_enabled")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
     let idle_fps_enabled = p
         .get("idle_fps_enabled")
         .and_then(|v| v.as_bool())
@@ -534,63 +512,12 @@ pub fn apply_profiler_json(state_val: &serde_json::Value) {
 
     // 1. Sync ColorOS native power mode (triggers kave-thermalized ColorOsModeWatcher!)
     sync_coloros_power_mode(profile);
-    if matches!(profile, "performance" | "pro_gamer") {
-        // Clear any stale kernel cpu_limits cap left over from cooler profiles.
-        for cpu in ["cpu0", "cpu3", "cpu7"] {
-            write_node(
-                "/sys/class/thermal/thermal_message/cpu_limits",
-                &format!("{cpu} 2147483647"),
-            );
-        }
-    }
 
     // 2. Refresh Rate Lock
     apply_refresh_rate(refresh_rate_mode, idle_fps_enabled);
 
-    // 3. Screen-aware GPU Freq Lock & Charging Speed
+    // 3. Screen-aware GPU floor & CPU boost
     apply_screen_dependent(state_val, crate::display_mon::is_screen_on());
-
-    // 4. WALT & uclamp scheduling tuning (matches peridot_cos_fix/gpu ui_smoothness.sh)
-    write_node("/dev/cpuctl/background/cpu.uclamp.max", "max\n");
-    write_node("/dev/cpuctl/system-background/cpu.uclamp.max", "max\n");
-    write_node("/dev/cpuset/system-background/cpus", "0-7\n");
-    write_node("/proc/sys/vm/page-cluster", "0\n");
-    match (profile, cpu_boost) {
-        ("pro_gamer", _) => {
-            write_node("/dev/cpuctl/top-app/cpu.uclamp.latency_sensitive", "1\n");
-            write_node("/dev/cpuctl/foreground/cpu.uclamp.latency_sensitive", "1\n");
-            write_node("/dev/cpuctl/foreground/cpu.uclamp.min", "25\n");
-            write_node("/proc/sys/walt/sched_upmigrate", "50 65 80\n");
-            write_node("/proc/sys/walt/sched_downmigrate", "35 50 65\n");
-            write_node("/proc/sys/walt/sched_conservative_pl", "0\n");
-        }
-        ("performance", _) | (_, true) => {
-            write_node("/dev/cpuctl/top-app/cpu.uclamp.latency_sensitive", "1\n");
-            write_node("/dev/cpuctl/foreground/cpu.uclamp.latency_sensitive", "1\n");
-            write_node("/dev/cpuctl/foreground/cpu.uclamp.min", "15\n");
-            write_node("/proc/sys/walt/sched_upmigrate", "58 72 88\n");
-            write_node("/proc/sys/walt/sched_downmigrate", "42 58 75\n");
-            write_node("/proc/sys/walt/sched_conservative_pl", "0\n");
-        }
-        ("battery", false) => {
-            write_node("/dev/cpuctl/top-app/cpu.uclamp.latency_sensitive", "0\n");
-            write_node("/dev/cpuctl/foreground/cpu.uclamp.latency_sensitive", "0\n");
-            write_node("/dev/cpuctl/foreground/cpu.uclamp.min", "0\n");
-            write_node("/dev/cpuctl/background/cpu.uclamp.max", "25\n");
-            write_node("/proc/sys/walt/sched_upmigrate", "80 90 95\n");
-            write_node("/proc/sys/walt/sched_downmigrate", "65 75 85\n");
-            write_node("/proc/sys/walt/sched_conservative_pl", "1\n");
-        }
-        _ => {
-            // Exact peridot_cos_fix/gpu ui_smoothness.sh WALT/uclamp (0.26% jank, cool 0ms hold)
-            write_node("/dev/cpuctl/top-app/cpu.uclamp.latency_sensitive", "1\n");
-            write_node("/dev/cpuctl/foreground/cpu.uclamp.latency_sensitive", "1\n");
-            write_node("/dev/cpuctl/foreground/cpu.uclamp.min", "15\n");
-            write_node("/proc/sys/walt/sched_upmigrate", "60 75 95\n");
-            write_node("/proc/sys/walt/sched_downmigrate", "45 60 85\n");
-            write_node("/proc/sys/walt/sched_conservative_pl", "0\n");
-        }
-    }
 
     // 5. Write runtime config atomically for kave-thermalized (idle_fps.rs watches via inotify!)
     let _ = fs::create_dir_all(STATE_DIR);

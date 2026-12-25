@@ -55,7 +55,7 @@ class ProfilerPage extends StatelessWidget {
 
               // --- Unified kave-thermalized Group (zero extra gap) ---
               const CosmicSectionHeader(
-                title: 'kave-thermalized',
+                title: 'Performance',
                 topPadding: 14,
                 bottomPadding: 6,
               ),
@@ -71,83 +71,17 @@ class ProfilerPage extends StatelessWidget {
                   ),
                   CosmicSwitchTile(
                     icon: Icons.developer_board_rounded,
-                    title: 'WALT & uclamp CPU Boost',
-                    subtitle: 'Boost top-app/foreground uclamp floor and WALT upmigrate',
+                    title: 'uclamp CPU Boost',
+                    subtitle: 'Boost top-app/foreground uclamp floor and governor hold',
                     value: profiler.cpuBoostEnabled,
                     onChanged: controller.setCpuBoostEnabled,
                   ),
                   CosmicSwitchTile(
                     icon: Icons.graphic_eq_rounded,
                     title: 'GPU Frequency Lock',
-                    subtitle: 'Prevent shader clock down-throttling during sustained frames',
+                    subtitle: 'Keep a 700 MHz Mali floor while the screen is on',
                     value: profiler.gpuFreqLockEnabled,
                     onChanged: controller.setGpuFreqLockEnabled,
-                  ),
-                  CosmicSwitchTile(
-                    icon: Icons.slow_motion_video_rounded,
-                    title: 'Idle FPS Auto-Drop',
-                    subtitle: 'Drop 120 Hz → 60 Hz when idle (<25% GPU), wake <1 ms on touch',
-                    badge: profiler.idleFpsEnabled
-                        ? '${(profiler.idleFpsTimeoutMs / 1000).toStringAsFixed(1)}s'
-                        : 'Off',
-                    value: profiler.idleFpsEnabled,
-                    onChanged: controller.setIdleFpsEnabled,
-                    expandedChild: CosmicPillSelector<int>(
-                      options: const [1500, 3000, 5000, 10000],
-                      selected: profiler.idleFpsTimeoutMs,
-                      labelBuilder: (ms) =>
-                          '${(ms / 1000).toStringAsFixed(1)}s',
-                      onSelected: controller.setIdleFpsTimeoutMs,
-                    ),
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      CosmicSliderTile(
-                        icon: Icons.bolt_rounded,
-                        title: 'Charging Control Speed',
-                        subtitle: 'Auto → 18W → 33W → MAX',
-                        valueLabel: profiler.chargingSpeed.label,
-                        valueLabelBuilder: (v) =>
-                            ChargingSpeed.values[v.round().clamp(0, 3)].label,
-                        value: profiler.chargingSpeed.index.toDouble(),
-                        min: 0,
-                        max: 3,
-                        divisions: 3,
-                        onChanged: (v) => controller.setChargingSpeed(
-                          ChargingSpeed.values[v.round().clamp(0, 3)],
-                        ),
-                      ),
-                      AnimatedCrossFade(
-                        firstChild: const SizedBox.shrink(),
-                        secondChild: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                          child: Row(
-                            children: [
-                              Text(
-                                'Apply When',
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  color: scheme.onSurfaceVariant,
-                                ),
-                              ),
-                              const Spacer(),
-                              CosmicPillSelector<ChargingSpeedScope>(
-                                options: ChargingSpeedScope.values,
-                                selected: profiler.chargingSpeedScope,
-                                labelBuilder: (s) => s.label,
-                                onSelected: controller.setChargingSpeedScope,
-                              ),
-                            ],
-                          ),
-                        ),
-                        crossFadeState:
-                            profiler.chargingSpeed == ChargingSpeed.auto
-                            ? CrossFadeState.showFirst
-                            : CrossFadeState.showSecond,
-                        duration: const Duration(milliseconds: 220),
-                        sizeCurve: Curves.easeOutCubic,
-                      ),
-                    ],
                   ),
                   Padding(
                     padding: const EdgeInsets.all(16),

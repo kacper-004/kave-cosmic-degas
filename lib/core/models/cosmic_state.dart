@@ -165,7 +165,8 @@ enum RefreshRateMode {
   auto('auto', 'Auto'),
   hz60('hz60', '60 Hz'),
   hz90('hz90', '90 Hz'),
-  hz120('hz120', '120 Hz');
+  hz120('hz120', '120 Hz'),
+  hz144('hz144', '144 Hz');
 
   const RefreshRateMode(this.wire, this.label);
   final String wire;
