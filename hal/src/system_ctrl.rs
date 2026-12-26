@@ -282,10 +282,13 @@ fn set_gpu_floor(enable: bool) {
     };
     if enable {
         if let Some(idx) = gpu_floor_index() {
+            set_locked(GED_FLOOR_PATH, false);
             write_node(GED_FLOOR_PATH, &idx.to_string());
+            set_locked(GED_FLOOR_PATH, true);
             *active = true;
         }
     } else if *active {
+        set_locked(GED_FLOOR_PATH, false);
         // Only undo our own floor; never touch GED otherwise.
         if let Some(n) = read_int_from_node(GED_LEVEL_COUNT_PATH).filter(|n| *n > 0) {
             write_node(GED_FLOOR_PATH, &(n - 1).to_string());
@@ -315,7 +318,19 @@ fn stock_values() -> &'static [Option<String>] {
     })
 }
 
+/// The vendor perf service resets uclamp within seconds; a read-only node
+/// makes its write fail, so one write by the HAL holds.
+fn set_locked(path: &str, locked: bool) {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = if locked { 0o444 } else { 0o644 };
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode));
+}
+
 fn apply_cpu(profile: &str, cpu_boost: bool, screen_on: bool) {
+    // Unlock first so every change starts from a writable node.
+    for path in &CPU_NODES[3..] {
+        set_locked(path, false);
+    }
     let stock = stock_values();
     // (governor down-rate hold us, top-app uclamp.min, foreground uclamp.min)
     let boost = match (profile, cpu_boost) {
@@ -334,6 +349,9 @@ fn apply_cpu(profile: &str, cpu_boost: bool, screen_on: bool) {
             write_node(CPU_NODES[4], "1");
             write_node(CPU_NODES[5], fg);
             write_node(CPU_NODES[6], "1");
+            for path in &CPU_NODES[3..] {
+                set_locked(path, true);
+            }
         }
         None => {
             for (path, value) in CPU_NODES.iter().zip(stock) {
