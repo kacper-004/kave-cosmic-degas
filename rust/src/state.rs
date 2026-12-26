@@ -121,7 +121,10 @@ pub struct ProfilerConfig {
     /// hoshikv-thermal sconfig (0=Normal, 5=PowerSave, 10=Game, 50=HighPerf)
     #[serde(default)]
     pub thermal_sconfig: i32,
-    /// kave-thermalized idle_fps auto 120->60Hz drop
+    /// Cooling while charging: no boost, max 120 Hz, gentler MAX charging.
+    #[serde(default = "default_true")]
+    pub charge_cooling_enabled: bool,
+    /// Idle FPS drop to 60 Hz
     #[serde(default = "default_true")]
     pub idle_fps_enabled: bool,
     #[serde(default = "default_idle_timeout")]
@@ -181,8 +184,9 @@ impl Default for ProfilerConfig {
             thermal_override_enabled: false,
             thermal_ceiling: ThermalCeiling::Standard46,
             bypass_charging_enabled: false,
-            refresh_rate_mode: RefreshRateMode::Auto,
+            refresh_rate_mode: RefreshRateMode::Hz90,
             thermal_sconfig: 0,
+            charge_cooling_enabled: true,
             idle_fps_enabled: true,
             idle_fps_timeout_ms: 1500,
             ram_tuning_enabled: true,
@@ -286,6 +290,7 @@ pub enum CosmicAction {
     SetChargingPaused { value: bool },
     SetChargingSpeed { value: String },
     SetChargingSpeedScope { value: String },
+    SetChargeCoolingEnabled { value: bool },
     ImportStateJson { json: String },
     ApplyPreset { name: String },
     ResetDefaults,
@@ -389,7 +394,7 @@ impl CosmicState {
                         self.profiler.gpu_freq_lock_enabled = false;
                         self.profiler.thermal_ceiling = ThermalCeiling::Standard46;
                         self.profiler.thermal_sconfig = 0;
-                        self.profiler.refresh_rate_mode = RefreshRateMode::Auto;
+                        self.profiler.refresh_rate_mode = RefreshRateMode::Hz90;
                         self.touch.sampling_rate = TouchSamplingRate::Hz240;
                         self.touch.touch_game_enabled = false;
                     }
@@ -408,7 +413,7 @@ impl CosmicState {
                         self.profiler.thermal_override_enabled = true;
                         self.profiler.thermal_ceiling = ThermalCeiling::Performance50;
                         self.profiler.thermal_sconfig = 50;
-                        self.profiler.refresh_rate_mode = RefreshRateMode::Hz120;
+                        self.profiler.refresh_rate_mode = RefreshRateMode::Hz144;
                         self.touch.sampling_rate = TouchSamplingRate::Hz500;
                         self.touch.touch_game_enabled = true;
                         self.touch.touch_active_enabled = true;
@@ -500,6 +505,9 @@ impl CosmicState {
             CosmicAction::SetChargingSpeed { value } => {
                 self.profiler.charging_speed = value;
             }
+            CosmicAction::SetChargeCoolingEnabled { value } => {
+                self.profiler.charge_cooling_enabled = value;
+            }
             CosmicAction::SetChargingSpeedScope { value } => {
                 self.profiler.charging_speed_scope = value;
             }
@@ -550,6 +558,7 @@ impl CosmicState {
                         bypass_charging_enabled: true,
                         refresh_rate_mode: RefreshRateMode::Hz120,
                         thermal_sconfig: 50,
+                        charge_cooling_enabled: true,
                         idle_fps_enabled: false,
                         idle_fps_timeout_ms: 3000,
                         ram_tuning_enabled: true,
@@ -594,6 +603,7 @@ impl CosmicState {
                         bypass_charging_enabled: false,
                         refresh_rate_mode: RefreshRateMode::Hz120,
                         thermal_sconfig: 50,
+                        charge_cooling_enabled: true,
                         idle_fps_enabled: true,
                         idle_fps_timeout_ms: 5000,
                         ram_tuning_enabled: true,
@@ -638,6 +648,7 @@ impl CosmicState {
                         bypass_charging_enabled: false,
                         refresh_rate_mode: RefreshRateMode::Hz60,
                         thermal_sconfig: 5,
+                        charge_cooling_enabled: true,
                         idle_fps_enabled: true,
                         idle_fps_timeout_ms: 1500,
                         ram_tuning_enabled: true,

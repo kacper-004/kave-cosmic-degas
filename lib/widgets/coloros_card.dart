@@ -60,7 +60,7 @@ class ColorOsCardGroup extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    return Container(
+    final card = Container(
       decoration: BoxDecoration(
         color: theme.colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(CosmicTheme.cardRadius),
@@ -83,6 +83,17 @@ class ColorOsCardGroup extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+    // Cards fade and slide up the first time they appear.
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 450),
+      curve: Curves.easeOutCubic,
+      child: card,
+      builder: (context, t, child) => Opacity(
+        opacity: t,
+        child: Transform.translate(offset: Offset(0, 18 * (1 - t)), child: child),
       ),
     );
   }

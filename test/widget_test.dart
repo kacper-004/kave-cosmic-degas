@@ -15,7 +15,7 @@ void main() {
     );
 
     // App opens directly on Thermal tab; switch to Touch tab
-    expect(find.text('KAVE-THERMALIZED'), findsOneWidget);
+    expect(find.text('PERFORMANCE'), findsOneWidget);
     await tester.tap(
       find.descendant(
         of: find.byType(NavigationBar),
@@ -31,10 +31,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.touch.doubleTapToWake, isFalse);
 
-    // Scroll down to the sampling rate picker and select 480 Hz
-    await tester.ensureVisible(find.text('480 Hz'));
+    // Scroll down to the sampling rate picker and select 500 Hz
+    await tester.ensureVisible(find.text('500 Hz'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('480 Hz'));
+    await tester.tap(find.text('500 Hz'));
     await tester.pumpAndSettle();
     expect(controller.touch.touchGameEnabled, isTrue);
   });
@@ -49,7 +49,7 @@ void main() {
 
     // App already opens on Thermal tab
     expect(find.text('Kave Cosmic'), findsWidgets);
-    expect(find.text('KAVE-THERMALIZED'), findsOneWidget);
+    expect(find.text('PERFORMANCE'), findsOneWidget);
 
     // Select Pro Gamer profile
     await tester.ensureVisible(find.text('Pro Gamer'));
@@ -77,7 +77,7 @@ void main() {
       scrollable: find.byType(Scrollable).last,
     );
     await tester.pumpAndSettle();
-    expect(find.text('vendor.hoshikv.cosmic.ICosmic/default'), findsOneWidget);
+    expect(find.text('KacperPorts'), findsOneWidget);
     expect(find.text('@hoshikv'), findsOneWidget);
 
     await tester.tap(find.text('Reset All Controls to Defaults'));

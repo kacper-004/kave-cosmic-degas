@@ -1,5 +1,4 @@
 use std::ffi::{CStr, CString, c_char, c_void};
-use std::fs;
 use std::ptr;
 use std::sync::OnceLock;
 
@@ -197,64 +196,6 @@ fn hal_transact_string(code: u32, payload: Option<&str>) -> Option<String> {
     String::from_utf8(buf).ok()
 }
 
-fn read_int_from_node(path: &str) -> Option<i32> {
-    let raw = fs::read_to_string(path).ok()?;
-    raw.split(|c: char| !c.is_ascii_digit() && c != '-')
-        .find(|s| !s.is_empty())
-        .and_then(|s| s.parse::<i32>().ok())
-}
-
-fn parse_temp_c(raw: Option<i32>) -> f32 {
-    match raw {
-        Some(v) if v > 1000 => (v as f32) / 1000.0,
-        Some(v) if v > 100 => (v as f32) / 10.0,
-        Some(v) if v > 0 => v as f32,
-        _ => 0.0,
-    }
-}
-
-fn find_thermal_zone_temp(preferred_types: &[&str]) -> f32 {
-    let Ok(entries) = fs::read_dir("/sys/class/thermal") else {
-        return 0.0;
-    };
-    let mut found: Vec<(usize, String)> = Vec::new();
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(s) = name.to_str() else { continue };
-        if !s.starts_with("thermal_zone") {
-            continue;
-        }
-        let zpath = entry.path();
-        let Ok(ztype) = fs::read_to_string(zpath.join("type")) else {
-            continue;
-        };
-        let ztype = ztype.trim();
-        if let Some(rank) = preferred_types.iter().position(|&t| t == ztype) {
-            if let Some(p) = zpath.join("temp").to_str() {
-                found.push((rank, p.to_string()));
-            }
-        }
-    }
-    found.sort_by_key(|(rank, _)| *rank);
-    for (_, path) in found {
-        let t = parse_temp_c(read_int_from_node(&path));
-        if t > 5.0 && t < 120.0 {
-            return t;
-        }
-    }
-    0.0
-}
-
-fn read_board_temp_c() -> f32 {
-    let direct = parse_temp_c(read_int_from_node(
-        "/sys/class/thermal/thermal_message/board_sensor_temp",
-    ));
-    if direct > 5.0 && direct < 120.0 {
-        return direct;
-    }
-    find_thermal_zone_temp(&["quiet_therm", "xo-therm", "battery"])
-}
-
 pub trait HardwareBackend: Send + Sync {
     fn detect_mode(&self) -> &'static str;
     fn load_initial(&self) -> Option<CosmicState>;
@@ -298,20 +239,13 @@ impl HardwareBackend for CosmicHardwareBackend {
             }
         }
 
-        // Direct read-only fallback (works without root on /dev/urcc_cpu_loading & sysfs)
+        // No HAL: the app itself is not allowed to read these sysfs nodes.
         TelemetrySnapshot {
-            cpu_load_pct: read_int_from_node("/dev/urcc_cpu_loading")
-                .unwrap_or(0)
-                .clamp(0, 100),
-            gpu_busy_pct: read_int_from_node("/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage")
-                .unwrap_or(0)
-                .clamp(0, 100),
-            board_temp_c: read_board_temp_c(),
-            display_temp_c: parse_temp_c(read_int_from_node(
-                "/sys/class/thermal/thermal_message/display_therm_temp",
-            )),
-            active_sconfig: read_int_from_node("/sys/class/thermal/thermal_message/sconfig")
-                .unwrap_or(0),
+            cpu_load_pct: 0,
+            gpu_busy_pct: 0,
+            board_temp_c: 0.0,
+            display_temp_c: 0.0,
+            active_sconfig: 0,
             frozen_procs: 0,
             touch_ioctl_ok: false,
             hal_connected: false,

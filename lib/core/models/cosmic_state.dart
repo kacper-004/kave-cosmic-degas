@@ -75,25 +75,25 @@ enum PerformanceProfile {
   battery(
     'battery',
     'Battery',
-    '60 Hz · Max 36°C',
+    '60 Hz · 240 Hz touch',
     'Minimizes power draw and heat',
   ),
   balanced(
     'balanced',
     'Balanced',
-    '120 Hz · Max 41°C',
+    '90 Hz · 240 Hz touch',
     'Cool adaptive daily scheduling',
   ),
   performance(
     'performance',
     'Performance',
-    '120 Hz · Max 46°C',
+    '120 Hz · 500 Hz touch',
     'Sustained fluidity under load',
   ),
   proGamer(
     'pro_gamer',
     'Pro Gamer',
-    '120 Hz · Max 50°C',
+    '144 Hz · 500 Hz touch',
     'Maximum clocks and touch sync',
   );
 
@@ -319,6 +319,7 @@ class ProfilerConfig {
     this.freezerGraceSecs = 15,
     this.chargingSpeed = ChargingSpeed.auto,
     this.chargingSpeedScope = ChargingSpeedScope.screenOff,
+    this.chargeCoolingEnabled = true,
     this.chargingControlEnabled = false,
     this.chargeLimitPct = 90,
     this.chargingPaused = false,
@@ -343,6 +344,7 @@ class ProfilerConfig {
   final int freezerGraceSecs;
   final ChargingSpeed chargingSpeed;
   final ChargingSpeedScope chargingSpeedScope;
+  final bool chargeCoolingEnabled;
   final bool chargingControlEnabled;
   final int chargeLimitPct;
   final bool chargingPaused;
@@ -374,6 +376,7 @@ class ProfilerConfig {
       freezerEnabled: json['freezer_enabled'] as bool? ?? true,
       freezerGraceSecs: (json['freezer_grace_secs'] as num? ?? 15).toInt(),
       chargingSpeed: ChargingSpeed.fromWire(json['charging_speed'] as String?),
+      chargeCoolingEnabled: json['charge_cooling_enabled'] as bool? ?? true,
       chargingSpeedScope: ChargingSpeedScope.fromWire(
         json['charging_speed_scope'] as String?,
       ),
@@ -404,6 +407,7 @@ class ProfilerConfig {
     'freezer_grace_secs': freezerGraceSecs,
     'charging_speed': chargingSpeed.wire,
     'charging_speed_scope': chargingSpeedScope.wire,
+    'charge_cooling_enabled': chargeCoolingEnabled,
     'charging_control_enabled': chargingControlEnabled,
     'charge_limit_pct': chargeLimitPct,
     'charging_paused': chargingPaused,
@@ -429,6 +433,7 @@ class ProfilerConfig {
     int? freezerGraceSecs,
     ChargingSpeed? chargingSpeed,
     ChargingSpeedScope? chargingSpeedScope,
+    bool? chargeCoolingEnabled,
     bool? chargingControlEnabled,
     int? chargeLimitPct,
     bool? chargingPaused,
@@ -457,6 +462,7 @@ class ProfilerConfig {
       freezerGraceSecs: freezerGraceSecs ?? this.freezerGraceSecs,
       chargingSpeed: chargingSpeed ?? this.chargingSpeed,
       chargingSpeedScope: chargingSpeedScope ?? this.chargingSpeedScope,
+      chargeCoolingEnabled: chargeCoolingEnabled ?? this.chargeCoolingEnabled,
       chargingControlEnabled:
           chargingControlEnabled ?? this.chargingControlEnabled,
       chargeLimitPct: chargeLimitPct ?? this.chargeLimitPct,

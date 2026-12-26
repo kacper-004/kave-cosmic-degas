@@ -304,19 +304,20 @@ class _SystemPageState extends State<SystemPage> {
                     icon: Icons.hub_outlined,
                     title: 'Runtime',
                     value: controller.isNativeRustActive
-                        ? 'libkave_cosmic_core.so (FFI)'
-                        : 'Dart Mirror Fallback',
+                        ? 'Rust (FFI)'
+                        : 'Dart preview',
                   ),
                   _InfoRow(
                     icon: Icons.layers_outlined,
-                    title: 'Hardware Backend',
-                    value:
-                        '${controller.state.backendMode} (rev ${controller.state.revision})',
+                    title: 'Root Service',
+                    value: controller.telemetry.halConnected
+                        ? 'Connected'
+                        : 'Not connected',
                   ),
                   const _InfoRow(
                     icon: Icons.dns_outlined,
-                    title: 'Core',
-                    value: 'vendor.hoshikv.cosmic.ICosmic/default',
+                    title: 'Device',
+                    value: 'Xiaomi 14T (degas)',
                   ),
                   _InfoRow(
                     icon: Icons.tag_rounded,
@@ -325,8 +326,13 @@ class _SystemPageState extends State<SystemPage> {
                   ),
                   const _InfoRow(
                     icon: Icons.person_outline_rounded,
-                    title: 'Maintainer',
+                    title: 'Author',
                     value: '@hoshikv',
+                  ),
+                  const _InfoRow(
+                    icon: Icons.build_outlined,
+                    title: 'Port',
+                    value: 'KacperPorts',
                   ),
                   InkWell(
                     onTap: () => setState(
@@ -355,7 +361,7 @@ class _SystemPageState extends State<SystemPage> {
                                   ),
                                 ),
                                 Text(
-                                  'Live JSON snapshot ready for kernel / sysfs binding',
+                                  'Current settings as JSON',
                                   style: theme.textTheme.bodySmall,
                                 ),
                               ],

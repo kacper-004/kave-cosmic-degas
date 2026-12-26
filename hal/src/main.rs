@@ -1,3 +1,4 @@
+mod charge;
 mod display_mon;
 mod idle;
 mod system_ctrl;
@@ -168,6 +169,11 @@ impl HalRuntime {
             .and_then(|s| serde_json::from_str::<Value>(&s).ok())
             .unwrap_or_else(default_state_json);
         // Always boot into Balanced profile (no stale Performance/Pro Gamer across reboots).
+        // Leaving another profile also resets its refresh and touch rate, so the UI matches.
+        if state["profiler"]["profile"].as_str().is_some_and(|p| p != "balanced") {
+            state["profiler"]["refresh_rate_mode"] = json!("hz90");
+            state["touch"]["touch_game_enabled"] = json!(false);
+        }
         if let Some(prof) = state.get_mut("profiler").and_then(|v| v.as_object_mut()) {
             prof.insert("profile".to_string(), Value::String("balanced".to_string()));
             prof.insert("cpu_boost_enabled".to_string(), Value::Bool(false));
@@ -213,7 +219,8 @@ fn default_state_json() -> Value {
             "thermal_override_enabled": false,
             "thermal_ceiling": "standard46",
             "bypass_charging_enabled": false,
-            "refresh_rate_mode": "auto",
+            "refresh_rate_mode": "hz90",
+            "charge_cooling_enabled": true,
             "thermal_sconfig": 0,
             "idle_fps_enabled": false,
             "idle_fps_timeout_ms": 1500,
@@ -333,6 +340,12 @@ unsafe extern "C" fn on_transact(
 fn main() {
     let _ = runtime();
     idle::spawn();
+    charge::spawn(|| {
+        if let Ok(guard) = runtime().lock() {
+            system_ctrl::apply_screen_dependent(&guard.state, display_mon::is_screen_on());
+            system_ctrl::reapply_refresh_rate(&guard.state);
+        }
+    });
     // Zero-wakeup display power event monitor:
     // - Screen OFF: releases GPU floor and CPU boost
     // - Screen ON: restores them if enabled

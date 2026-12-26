@@ -42,6 +42,12 @@ class TouchPage extends StatelessWidget {
               ),
               ColorOsCardGroup(
                 children: [
+                  _CompactSamplingRateRow(
+                    touch: touch,
+                    onRateChanged: (rate) => controller.setTouchGameEnabled(
+                      rate == TouchSamplingRate.hz500,
+                    ),
+                  ),
                   CosmicSwitchTile(
                     icon: Icons.power_settings_new_rounded,
                     title: 'Double Tap to Wake',
@@ -49,47 +55,6 @@ class TouchPage extends StatelessWidget {
                         'Wake screen with two quick taps while display is off',
                     value: touch.doubleTapToWake,
                     onChanged: controller.setDoubleTapToWake,
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            CosmicIconBadge(
-                              icon: Icons.speed_rounded,
-                              active: touch.touchGameEnabled,
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Touch Sampling Rate',
-                                    style: theme.textTheme.titleMedium
-                                        ?.copyWith(fontSize: 15),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '240 Hz saves power, 480 Hz is game mode',
-                                    style: theme.textTheme.bodySmall,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        CosmicPillSelector<bool>(
-                          options: const [false, true],
-                          selected: touch.touchGameEnabled,
-                          labelBuilder: (high) => high ? '480 Hz' : '240 Hz',
-                          onSelected: controller.setTouchGameEnabled,
-                        ),
-                      ],
-                    ),
                   ),
                   CosmicSliderTile(
                     icon: Icons.gps_fixed_rounded,
@@ -228,6 +193,133 @@ class TouchPage extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _CompactSamplingRateRow extends StatelessWidget {
+  const _CompactSamplingRateRow({
+    required this.touch,
+    required this.onRateChanged,
+  });
+
+  final TouchConfig touch;
+  final ValueChanged<TouchSamplingRate> onRateChanged;
+
+  // On degas the report rate follows Touch Game, not the HTSR touch mode.
+  TouchSamplingRate get _rate => touch.touchGameEnabled
+      ? TouchSamplingRate.hz500
+      : TouchSamplingRate.hz240;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CosmicIconBadge(
+                icon: Icons.speed_rounded,
+                active: _rate == TouchSamplingRate.hz500,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Touch Sampling Rate',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontSize: 15,
+                      ),
+                    ),
+                    Text(
+                      '${_rate.interval} · ${_rate.subtitle}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: TouchSamplingRate.values.map((rate) {
+              final selected = _rate == rate;
+              return Expanded(
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    right: rate == TouchSamplingRate.hz240 ? 6 : 0,
+                    left: rate == TouchSamplingRate.hz500 ? 6 : 0,
+                  ),
+                  child: CosmicPressScale(
+                    onTap: () => onRateChanged(rate),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOutCubic,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? scheme.primaryContainer
+                            : scheme.surfaceContainer,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: selected
+                              ? scheme.primary.withValues(alpha: 0.6)
+                              : Colors.transparent,
+                          width: 1.2,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            rate.label,
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              fontSize: 13.5,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                              color: selected
+                                  ? scheme.onPrimaryContainer
+                                  : scheme.onSurface,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            rate.interval,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                              color: selected
+                                  ? scheme.onPrimaryContainer.withValues(
+                                      alpha: 0.78,
+                                    )
+                                  : scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ],
+      ),
     );
   }
 }

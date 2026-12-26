@@ -23,16 +23,22 @@ class CosmicIconBadge extends StatelessWidget {
         ? (tint != null ? scheme.onPrimary : scheme.onPrimaryContainer)
         : scheme.onSurfaceVariant;
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeOutCubic,
-      width: 38,
-      height: 38,
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(12),
+    // Small pop when the setting turns on.
+    return AnimatedScale(
+      scale: active ? 1.08 : 1.0,
+      duration: const Duration(milliseconds: 320),
+      curve: Curves.easeOutBack,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        width: 38,
+        height: 38,
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(icon, size: 20, color: fg),
       ),
-      child: Icon(icon, size: 20, color: fg),
     );
   }
 }
@@ -139,7 +145,6 @@ class CosmicSwitchTile extends StatelessWidget {
             firstChild: const SizedBox.shrink(),
             secondChild: Container(
               width: double.infinity,
-              color: scheme.surfaceContainer.withValues(alpha: 0.45),
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
               child: expandedChild!,
             ),

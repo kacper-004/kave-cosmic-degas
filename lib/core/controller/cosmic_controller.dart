@@ -248,6 +248,9 @@ class CosmicController extends ChangeNotifier {
   void setChargingSpeed(ChargingSpeed speed) =>
       _dispatch({'type': 'set_charging_speed', 'value': speed.wire});
 
+  void setChargeCoolingEnabled(bool value) =>
+      _dispatch({'type': 'set_charge_cooling_enabled', 'value': value});
+
   void setChargingSpeedScope(ChargingSpeedScope scope) =>
       _dispatch({'type': 'set_charging_speed_scope', 'value': scope.wire});
 

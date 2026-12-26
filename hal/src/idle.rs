@@ -94,7 +94,7 @@ pub fn spawn() {
                 }
             }
             if dropped && (touched || !enabled) {
-                system_ctrl::pin_fps(active);
+                system_ctrl::pin_fps(system_ctrl::capped_fps(active));
                 dropped = false;
             } else if enabled
                 && !dropped

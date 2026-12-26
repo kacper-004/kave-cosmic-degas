@@ -1,3 +1,4 @@
+use crate::charge;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::fs;
 use std::path::Path;
@@ -66,7 +67,7 @@ fn parse_temp_c(raw_val: Option<i32>) -> f32 {
 }
 
 fn resolve_board_thermal_zone() -> Option<String> {
-    let preferred = ["quiet_therm", "xo-therm", "battery"];
+    let preferred = ["battery"];
     let entries = fs::read_dir("/sys/class/thermal").ok()?;
     let mut found: Vec<(usize, String)> = Vec::new();
     for entry in entries.flatten() {
@@ -475,7 +476,12 @@ fn force_display_mode(mode: &str) {
     let Some(fps) = mode.strip_prefix("hz").and_then(|v| v.parse::<u32>().ok()) else {
         return;
     };
-    pin_fps(fps);
+    pin_fps(capped_fps(fps));
+}
+
+/// 144 Hz drops to 120 Hz while cooling on the charger.
+pub fn capped_fps(fps: u32) -> u32 {
+    if charge::cooling() { fps.min(120) } else { fps }
 }
 
 pub fn pin_fps(fps: u32) {
@@ -553,9 +559,7 @@ fn apply_refresh_rate(mode: &str, idle_fps_enabled: bool) {
     force_display_mode(mode);
 }
 
-/// Applies screen-state-aware GPU floor & CPU boost. Charging is deliberately
-/// left to the vendor stack: degas node semantics differ from peridot and
-/// writing them would bypass thermal charge throttling.
+/// Applies screen-state-aware GPU floor, CPU boost and the charging mode.
 pub fn apply_screen_dependent(state_val: &serde_json::Value, screen_on: bool) {
     let Some(p) = state_val.get("profiler") else {
         return;
@@ -565,13 +569,14 @@ pub fn apply_screen_dependent(state_val: &serde_json::Value, screen_on: bool) {
         .and_then(|v| v.as_str())
         .unwrap_or("balanced");
     let flag = |k: &str| p.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
-    set_gpu_floor(flag("gpu_freq_lock_enabled") && screen_on);
     apply_charging(state_val, screen_on);
-    apply_cpu(profile, flag("cpu_boost_enabled"), screen_on);
+    // No boost while cooling on the charger.
+    let boost_allowed = screen_on && !charge::cooling();
+    set_gpu_floor(flag("gpu_freq_lock_enabled") && boost_allowed);
+    apply_cpu(profile, flag("cpu_boost_enabled"), boost_allowed);
 }
 
-const CHARGE_DIR: &str = "/data/adb/kave_charge";
-/// Mode for charge.sh. With "Apply When = Screen Off", 33W and MAX are
+/// Mode for the charging loop. With "Apply When = Screen Off", 33W and MAX are
 /// held at 18W while the screen is on.
 fn charge_mode(speed: &str, scope: &str, screen_on: bool) -> &'static str {
     let mode = match speed {
@@ -587,8 +592,6 @@ fn charge_mode(speed: &str, scope: &str, screen_on: bool) -> &'static str {
     }
 }
 
-/// charge.sh owns the charging nodes and the battery temperature guard;
-/// the HAL only tells it which mode the user wants.
 fn apply_charging(state_val: &serde_json::Value, screen_on: bool) {
     let p = &state_val["profiler"];
     let mode = charge_mode(
@@ -596,8 +599,7 @@ fn apply_charging(state_val: &serde_json::Value, screen_on: bool) {
         p["charging_speed_scope"].as_str().unwrap_or("screen_off"),
         screen_on,
     );
-    let _ = fs::create_dir_all(CHARGE_DIR);
-    let _ = fs::write(format!("{CHARGE_DIR}/mode"), mode);
+    charge::configure(mode, p["charge_cooling_enabled"].as_bool().unwrap_or(true));
 }
 
 pub fn apply_profiler_json(state_val: &serde_json::Value) {

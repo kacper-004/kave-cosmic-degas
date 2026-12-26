@@ -7,7 +7,7 @@ pub const TOUCH_ID_IOCTL: libc::c_int = 0x4000_5403;
 pub const TOUCH_IOCTL: libc::c_int = 0xc208_5400u32 as libc::c_int;
 pub const DATA_SIZE: usize = 512;
 
-// Xiaomi touch_mode_type constants (supported on peridot touch_id 0)
+// Xiaomi touch_mode_type constants (touch_id 0)
 pub const MODE_GAME: u16 = 0;
 pub const MODE_UP_THRESHOLD: u16 = 2; // Sensitivity / response
 pub const MODE_TOLERANCE: u16 = 3;

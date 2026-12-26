@@ -293,7 +293,7 @@ class CosmicBridge {
               gpuFreqLockEnabled: false,
               thermalCeiling: ThermalCeiling.standard46,
               thermalSconfig: 0,
-              refreshRateMode: RefreshRateMode.auto,
+              refreshRateMode: RefreshRateMode.hz90,
             );
             touch = touch.copyWith(samplingRate: TouchSamplingRate.hz240);
           case PerformanceProfile.performance:
@@ -314,7 +314,7 @@ class CosmicBridge {
               thermalOverrideEnabled: true,
               thermalCeiling: ThermalCeiling.performance50,
               thermalSconfig: 50,
-              refreshRateMode: RefreshRateMode.hz120,
+              refreshRateMode: RefreshRateMode.hz144,
             );
             touch = touch.copyWith(
               samplingRate: TouchSamplingRate.hz500,
@@ -414,6 +414,8 @@ class CosmicBridge {
         profiler = profiler.copyWith(
           chargingSpeed: ChargingSpeed.fromWire(value as String?),
         );
+      case 'set_charge_cooling_enabled':
+        profiler = profiler.copyWith(chargeCoolingEnabled: value as bool);
       case 'set_charging_speed_scope':
         profiler = profiler.copyWith(
           chargingSpeedScope: ChargingSpeedScope.fromWire(value as String?),

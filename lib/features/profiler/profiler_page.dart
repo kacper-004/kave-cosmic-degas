@@ -53,9 +53,9 @@ class ProfilerPage extends StatelessWidget {
               // --- Compact Live Hardware Telemetry Card ---
               _LiveTelemetryCard(telemetry: telemetry, touch: touch),
 
-              // --- Unified kave-thermalized Group (zero extra gap) ---
+              // --- Performance group ---
               const CosmicSectionHeader(
-                title: 'kave-thermalized',
+                title: 'Performance',
                 topPadding: 14,
                 bottomPadding: 6,
               ),
@@ -71,8 +71,8 @@ class ProfilerPage extends StatelessWidget {
                   ),
                   CosmicSwitchTile(
                     icon: Icons.developer_board_rounded,
-                    title: 'WALT & uclamp CPU Boost',
-                    subtitle: 'Boost top-app/foreground uclamp floor and WALT upmigrate',
+                    title: 'uclamp CPU Boost',
+                    subtitle: 'Raise the top-app/foreground uclamp floor and hold CPU clocks',
                     value: profiler.cpuBoostEnabled,
                     onChanged: controller.setCpuBoostEnabled,
                   ),
@@ -99,6 +99,14 @@ class ProfilerPage extends StatelessWidget {
                           '${(ms / 1000).toStringAsFixed(1)}s',
                       onSelected: controller.setIdleFpsTimeoutMs,
                     ),
+                  ),
+                  CosmicSwitchTile(
+                    icon: Icons.ac_unit_rounded,
+                    title: 'Cooling While Charging',
+                    subtitle:
+                        'On charger: no CPU/GPU boost, max 120 Hz, MAX drops to 33W above 40°C',
+                    value: profiler.chargeCoolingEnabled,
+                    onChanged: controller.setChargeCoolingEnabled,
                   ),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

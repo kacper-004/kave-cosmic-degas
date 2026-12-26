@@ -21,11 +21,3 @@ if [ "$SUM" != "$(cat "$MODDIR/.apk_sum" 2>/dev/null)" ] || ! pm path $PKG >/dev
   fi
   rm -f $TMP
 fi
-
-# Ladowanie: nie uruchamiaj, jesli dziala KPCore (dwa sterowniki by sie gryzly).
-KP=/data/adb/modules/chargectl
-if [ -d $KP ] && [ ! -f $KP/disable ]; then
-  echo "kave-charge: KPCore wlaczony, wylacz go w KernelSU" >> /data/local/tmp/kave-cosmic-hal.log
-else
-  sh "$MODDIR/charge.sh" >/dev/null 2>&1 &
-fi
