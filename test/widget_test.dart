@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:kave_cosmic/widgets/frosted_chrome.dart';
 import 'package:kave_cosmic/core/controller/cosmic_controller.dart';
 import 'package:kave_cosmic/core/models/cosmic_state.dart';
 import 'package:kave_cosmic/main.dart';
@@ -18,7 +19,7 @@ void main() {
     expect(find.text('PERFORMANCE'), findsOneWidget);
     await tester.tap(
       find.descendant(
-        of: find.byType(NavigationBar),
+        of: find.byType(CosmicFloatingNavBar),
         matching: find.text('Touch'),
       ),
     );
@@ -64,7 +65,7 @@ void main() {
     // Switch to System tab and reset defaults
     await tester.tap(
       find.descendant(
-        of: find.byType(NavigationBar),
+        of: find.byType(CosmicFloatingNavBar),
         matching: find.text('System'),
       ),
     );

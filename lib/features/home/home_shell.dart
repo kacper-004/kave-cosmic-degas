@@ -1,9 +1,8 @@
 import 'dart:async';
-import 'dart:ui';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/controller/cosmic_controller.dart';
+import '../../widgets/frosted_chrome.dart';
 import '../profiler/profiler_page.dart';
 import '../system/system_page.dart';
 import '../touch/touch_page.dart';
@@ -93,82 +92,98 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-
     return ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
         return Scaffold(
           extendBody: true,
-          body: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 240),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            transitionBuilder: (child, animation) {
-              final slide = Tween<Offset>(
-                begin: const Offset(0, 0.02),
-                end: Offset.zero,
-              ).animate(animation);
-              return FadeTransition(
-                opacity: animation,
-                child: SlideTransition(position: slide, child: child),
-              );
-            },
-            child: _buildPage(_selectedIndex),
+          body: Stack(
+            children: [
+              const Positioned.fill(child: _SoftGlow()),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 420),
+                switchInCurve: Curves.easeOutQuart,
+                switchOutCurve: Curves.easeInQuart,
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, 0.035),
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: ScaleTransition(
+                      scale: Tween<double>(
+                        begin: 0.98,
+                        end: 1,
+                      ).animate(animation),
+                      child: child,
+                    ),
+                  ),
+                ),
+                child: _buildPage(_selectedIndex),
+              ),
+            ],
           ),
-          bottomNavigationBar: ClipRect(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(
-                sigmaX: 14,
-                sigmaY: 14,
-                tileMode: TileMode.clamp,
+          bottomNavigationBar: CosmicFloatingNavBar(
+            selectedIndex: _selectedIndex,
+            onSelected: (idx) {
+              setState(() => _selectedIndex = idx);
+              if (idx == 1) {
+                widget.controller.refreshTelemetry();
+              }
+              _syncPolling();
+            },
+            items: const [
+              CosmicNavItem(
+                label: 'Touch',
+                icon: Icons.touch_app_outlined,
+                selectedIcon: Icons.touch_app_rounded,
               ),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerLow.withValues(
-                    alpha: isDark ? 0.78 : 0.84,
-                  ),
-                  border: Border(
-                    top: BorderSide(
-                      color: scheme.outlineVariant.withValues(alpha: 0.35),
-                    ),
-                  ),
-                ),
-                child: NavigationBar(
-                  backgroundColor: Colors.transparent,
-                  selectedIndex: _selectedIndex,
-                  onDestinationSelected: (idx) {
-                    setState(() => _selectedIndex = idx);
-                    if (idx == 1) {
-                      widget.controller.refreshTelemetry();
-                    }
-                    _syncPolling();
-                  },
-                  destinations: const [
-                    NavigationDestination(
-                      icon: Icon(Icons.touch_app_outlined),
-                      selectedIcon: Icon(Icons.touch_app_rounded),
-                      label: 'Touch',
-                    ),
-                    NavigationDestination(
-                      icon: Icon(Icons.local_fire_department_outlined),
-                      selectedIcon: Icon(Icons.local_fire_department_rounded),
-                      label: 'Thermal',
-                    ),
-                    NavigationDestination(
-                      icon: Icon(Icons.tune_outlined),
-                      selectedIcon: Icon(Icons.tune_rounded),
-                      label: 'System',
-                    ),
-                  ],
-                ),
+              CosmicNavItem(
+                label: 'Thermal',
+                icon: Icons.local_fire_department_outlined,
+                selectedIcon: Icons.local_fire_department_rounded,
               ),
-            ),
+              CosmicNavItem(
+                label: 'System',
+                icon: Icons.tune_outlined,
+                selectedIcon: Icons.tune_rounded,
+              ),
+            ],
           ),
         );
       },
+    );
+  }
+}
+
+/// Blurred-looking colour blobs. Plain radial gradients, so they cost no
+/// runtime blur, and they give the translucent cards something to show.
+class _SoftGlow extends StatelessWidget {
+  const _SoftGlow();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    Widget blob(Alignment center, Color color) => Positioned.fill(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: center,
+            radius: 0.9,
+            colors: [color.withValues(alpha: 0.22), color.withValues(alpha: 0)],
+          ),
+        ),
+      ),
+    );
+    return RepaintBoundary(
+      child: Stack(
+        children: [
+          blob(const Alignment(-1.1, -0.7), scheme.primary),
+          blob(const Alignment(1.2, 0.1), scheme.tertiary),
+          blob(const Alignment(-0.6, 1.0), scheme.secondary),
+        ],
+      ),
     );
   }
 }

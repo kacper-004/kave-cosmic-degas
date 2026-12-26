@@ -209,13 +209,13 @@ class CosmicFloatingNavBar extends StatelessWidget {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(30),
           child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+            filter: ImageFilter.blur(sigmaX: 32, sigmaY: 32),
             child: Container(
               height: 64,
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
               decoration: BoxDecoration(
                 color: scheme.surfaceContainerLow.withValues(
-                  alpha: isDark ? 0.76 : 0.82,
+                  alpha: isDark ? 0.56 : 0.60,
                 ),
                 borderRadius: BorderRadius.circular(30),
                 border: Border.all(
@@ -225,7 +225,31 @@ class CosmicFloatingNavBar extends StatelessWidget {
                   width: 1,
                 ),
               ),
-              child: Row(
+              child: Stack(
+                children: [
+                  AnimatedAlign(
+                    alignment: Alignment(
+                      items.length < 2
+                          ? 0
+                          : -1 + 2 * selectedIndex / (items.length - 1),
+                      0,
+                    ),
+                    duration: const Duration(milliseconds: 460),
+                    curve: Curves.easeOutBack,
+                    child: FractionallySizedBox(
+                      widthFactor: 1 / items.length,
+                      heightFactor: 1,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: scheme.primaryContainer.withValues(
+                            alpha: 0.92,
+                          ),
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Row(
                 children: List.generate(items.length, (index) {
                   final item = items[index];
                   final selected = index == selectedIndex;
@@ -233,15 +257,7 @@ class CosmicFloatingNavBar extends StatelessWidget {
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: () => onSelected(index),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 240),
-                        curve: Curves.easeOutCubic,
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? scheme.primaryContainer.withValues(alpha: 0.92)
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(24),
-                        ),
+                      child: SizedBox.expand(
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
@@ -281,6 +297,8 @@ class CosmicFloatingNavBar extends StatelessWidget {
                     ),
                   );
                 }),
+                  ),
+                ],
               ),
             ),
           ),

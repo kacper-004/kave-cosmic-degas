@@ -62,7 +62,9 @@ class ColorOsCardGroup extends StatelessWidget {
 
     final card = Container(
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerLow,
+        color: theme.colorScheme.surfaceContainerLow.withValues(
+          alpha: isDark ? 0.70 : 0.72,
+        ),
         borderRadius: BorderRadius.circular(CosmicTheme.cardRadius),
         border: Border.all(
           color: theme.colorScheme.outlineVariant.withValues(
@@ -85,15 +87,39 @@ class ColorOsCardGroup extends StatelessWidget {
         ),
       ),
     );
-    // Cards fade and slide up the first time they appear.
+    return _Entrance(child: card);
+  }
+}
+
+/// Fades and slides a card up once. Kept alive so scrolling does not replay it.
+class _Entrance extends StatefulWidget {
+  const _Entrance({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_Entrance> createState() => _EntranceState();
+}
+
+class _EntranceState extends State<_Entrance>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 450),
-      curve: Curves.easeOutCubic,
-      child: card,
+      duration: const Duration(milliseconds: 620),
+      curve: Curves.easeOutQuart,
+      child: widget.child,
       builder: (context, t, child) => Opacity(
         opacity: t,
-        child: Transform.translate(offset: Offset(0, 18 * (1 - t)), child: child),
+        child: Transform.translate(
+          offset: Offset(0, 26 * (1 - t)),
+          child: child,
+        ),
       ),
     );
   }
