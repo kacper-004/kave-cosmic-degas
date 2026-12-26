@@ -111,13 +111,13 @@ class _EntranceState extends State<_Entrance>
     super.build(context);
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 620),
-      curve: Curves.easeOutQuart,
+      duration: const Duration(milliseconds: 450),
+      curve: Curves.easeOutCubic,
       child: widget.child,
       builder: (context, t, child) => Opacity(
         opacity: t,
         child: Transform.translate(
-          offset: Offset(0, 26 * (1 - t)),
+          offset: Offset(0, 18 * (1 - t)),
           child: child,
         ),
       ),

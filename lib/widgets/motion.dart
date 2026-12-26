@@ -30,8 +30,8 @@ class _CosmicPressScaleState extends State<CosmicPressScale> {
       onTap: widget.onTap,
       child: AnimatedScale(
         scale: _pressed ? widget.pressedScale : 1.0,
-        duration: Duration(milliseconds: _pressed ? 110 : 320),
-        curve: _pressed ? Curves.easeOutCubic : Curves.easeOutBack,
+        duration: const Duration(milliseconds: 140),
+        curve: Curves.easeOutCubic,
         child: widget.child,
       ),
     );

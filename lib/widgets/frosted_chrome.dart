@@ -234,8 +234,8 @@ class CosmicFloatingNavBar extends StatelessWidget {
                           : -1 + 2 * selectedIndex / (items.length - 1),
                       0,
                     ),
-                    duration: const Duration(milliseconds: 460),
-                    curve: Curves.easeOutBack,
+                    duration: const Duration(milliseconds: 240),
+                    curve: Curves.easeOutCubic,
                     child: FractionallySizedBox(
                       widthFactor: 1 / items.length,
                       heightFactor: 1,

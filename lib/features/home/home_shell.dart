@@ -101,23 +101,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             children: [
               const Positioned.fill(child: _SoftGlow()),
               AnimatedSwitcher(
-                duration: const Duration(milliseconds: 420),
-                switchInCurve: Curves.easeOutQuart,
-                switchOutCurve: Curves.easeInQuart,
+                duration: const Duration(milliseconds: 240),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
                 transitionBuilder: (child, animation) => FadeTransition(
                   opacity: animation,
                   child: SlideTransition(
                     position: Tween<Offset>(
-                      begin: const Offset(0, 0.035),
+                      begin: const Offset(0, 0.02),
                       end: Offset.zero,
                     ).animate(animation),
-                    child: ScaleTransition(
-                      scale: Tween<double>(
-                        begin: 0.98,
-                        end: 1,
-                      ).animate(animation),
-                      child: child,
-                    ),
+                    child: child,
                   ),
                 ),
                 child: _buildPage(_selectedIndex),

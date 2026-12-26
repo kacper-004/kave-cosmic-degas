@@ -422,7 +422,7 @@ class _PerformanceProfileGrid extends StatelessWidget {
                     AnimatedScale(
                       scale: active ? 1.0 : 0.0,
                       duration: const Duration(milliseconds: 200),
-                      curve: Curves.easeOutBack,
+                      curve: Curves.easeOutCubic,
                       child: Icon(
                         Icons.check_circle_rounded,
                         size: 16,
