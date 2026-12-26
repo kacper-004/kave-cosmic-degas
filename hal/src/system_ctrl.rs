@@ -479,9 +479,9 @@ fn force_display_mode(mode: &str) {
     pin_fps(capped_fps(fps));
 }
 
-/// 144 Hz drops to 120 Hz while cooling on the charger.
+/// Lowers the chosen refresh rate while the phone is warm or charging.
 pub fn capped_fps(fps: u32) -> u32 {
-    if charge::cooling() { fps.min(120) } else { fps }
+    fps.min(charge::max_fps())
 }
 
 pub fn pin_fps(fps: u32) {
@@ -570,8 +570,8 @@ pub fn apply_screen_dependent(state_val: &serde_json::Value, screen_on: bool) {
         .unwrap_or("balanced");
     let flag = |k: &str| p.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
     apply_charging(state_val, screen_on);
-    // No boost while cooling on the charger.
-    let boost_allowed = screen_on && !charge::cooling();
+    // No boost while the phone is warm or cooling on the charger.
+    let boost_allowed = screen_on && charge::boost_allowed();
     set_gpu_floor(flag("gpu_freq_lock_enabled") && boost_allowed);
     apply_cpu(profile, flag("cpu_boost_enabled"), boost_allowed);
 }

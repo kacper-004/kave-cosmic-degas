@@ -1,9 +1,11 @@
 //! Charging limits (18 W / 33 W / MAX) with a battery temperature guard, and
 //! "cooling while charging", which also tones down boost and refresh rate.
+//! Kave Thermal steps boost and refresh rate down as the battery warms up. It
+//! only ever adds limits on top of the system's own thermal protection.
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::Duration;
 
 /// 0.1 C. From here on the system charging policy takes over again.
@@ -17,6 +19,7 @@ const MAX_UA: i64 = 22_000_000;
 static MODE: Mutex<String> = Mutex::new(String::new());
 static COOLING_ENABLED: AtomicBool = AtomicBool::new(true);
 static COOLING: AtomicBool = AtomicBool::new(false);
+static LEVEL: AtomicU8 = AtomicU8::new(0);
 static STOP: AtomicBool = AtomicBool::new(false);
 
 pub fn configure(mode: &str, cooling_enabled: bool) {
@@ -29,6 +32,34 @@ pub fn configure(mode: &str, cooling_enabled: bool) {
 /// True while a charger is connected and cooling is switched on.
 pub fn cooling() -> bool {
     COOLING.load(Ordering::Relaxed)
+}
+
+/// Thermal level from battery temperature (0.1 C): 0 normal, 1 warm, 2 hot.
+/// Stepping back down needs 2 C of margin, so it does not flap.
+fn next_level(current: u8, temp: Option<i64>) -> u8 {
+    match temp {
+        None => current,
+        Some(t) if t >= 500 => 2,
+        Some(t) if current == 2 && t > 480 => 2,
+        Some(t) if t >= 470 => 1,
+        Some(t) if current >= 1 && t > 450 => 1,
+        Some(_) => 0,
+    }
+}
+
+/// CPU and GPU boost is only allowed while cool and not cooling on the charger.
+pub fn boost_allowed() -> bool {
+    !cooling() && LEVEL.load(Ordering::Relaxed) == 0
+}
+
+/// Highest refresh rate allowed right now.
+pub fn max_fps() -> u32 {
+    match LEVEL.load(Ordering::Relaxed) {
+        2 => 90,
+        1 => 120,
+        _ if cooling() => 120,
+        _ => 144,
+    }
 }
 
 struct Charger {
@@ -175,7 +206,9 @@ pub fn spawn<F: Fn() + Send + 'static>(on_cooling_change: F) {
         loop {
             let plugged = charger.plugged();
             let cool = plugged && COOLING_ENABLED.load(Ordering::Relaxed);
-            if COOLING.swap(cool, Ordering::Relaxed) != cool {
+            let level = next_level(LEVEL.load(Ordering::Relaxed), charger.number("battery/temp"));
+            let cooling_changed = COOLING.swap(cool, Ordering::Relaxed) != cool;
+            if LEVEL.swap(level, Ordering::Relaxed) != level || cooling_changed {
                 on_cooling_change();
             }
             let mode = MODE.lock().map(|m| m.clone()).unwrap_or_default();
@@ -183,7 +216,7 @@ pub fn spawn<F: Fn() + Send + 'static>(on_cooling_change: F) {
             let _ = fs::write(
                 "/data/adb/kave_charge/status",
                 format!(
-                    "mode={mode} effective={effective} cooling={cool} temp={:?} cc={:?} ccl={:?} bat_ua={:?}\n",
+                    "mode={mode} effective={effective} cooling={cool} level={level} temp={:?} cc={:?} ccl={:?} bat_ua={:?}\n",
                     charger.number("battery/temp"),
                     charger.number("battery/constant_charge_current"),
                     charger.number("battery/charge_control_limit"),
@@ -247,6 +280,17 @@ mod tests {
         assert_eq!(c.step("max", false), "auto");
         c.write("battery/temp", "370");
         assert_eq!(c.step("max", true), "max");
+    }
+
+    #[test]
+    fn thermal_levels_have_hysteresis() {
+        let steps = [(350, 0), (469, 0), (470, 1), (455, 1), (450, 0), (500, 2), (485, 2), (480, 1), (370, 0)];
+        let mut level = 0;
+        for (temp, expected) in steps {
+            level = next_level(level, Some(temp));
+            assert_eq!(level, expected, "at {temp}");
+        }
+        assert_eq!(next_level(2, None), 2);
     }
 
     #[test]
