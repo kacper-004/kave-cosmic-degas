@@ -382,6 +382,7 @@ impl CosmicState {
                         self.profiler.thermal_sconfig = 5;
                         self.profiler.refresh_rate_mode = RefreshRateMode::Hz60;
                         self.touch.sampling_rate = TouchSamplingRate::Hz240;
+                        self.touch.touch_game_enabled = false;
                     }
                     PerformanceProfile::Balanced => {
                         self.profiler.cpu_boost_enabled = false;
@@ -390,6 +391,7 @@ impl CosmicState {
                         self.profiler.thermal_sconfig = 0;
                         self.profiler.refresh_rate_mode = RefreshRateMode::Auto;
                         self.touch.sampling_rate = TouchSamplingRate::Hz240;
+                        self.touch.touch_game_enabled = false;
                     }
                     PerformanceProfile::Performance => {
                         self.profiler.cpu_boost_enabled = true;
@@ -398,6 +400,7 @@ impl CosmicState {
                         self.profiler.thermal_sconfig = 50;
                         self.profiler.refresh_rate_mode = RefreshRateMode::Hz120;
                         self.touch.sampling_rate = TouchSamplingRate::Hz500;
+                        self.touch.touch_game_enabled = true;
                     }
                     PerformanceProfile::ProGamer => {
                         self.profiler.cpu_boost_enabled = true;

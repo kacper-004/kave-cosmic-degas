@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -7,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::touch::{
     self, TouchDriver, MODE_AIM_SENSITIVITY, MODE_DOUBLETAP, MODE_EDGE_FILTER, MODE_GAME,
-    MODE_HTSR, MODE_TAP_SENSITIVITY, MODE_TOLERANCE, MODE_UP_THRESHOLD,
+    MODE_TAP_SENSITIVITY, MODE_TOLERANCE, MODE_UP_THRESHOLD,
 };
 
 pub const STATE_DIR: &str = "/data/vendor/kave_cosmic";
@@ -172,10 +173,6 @@ pub fn apply_touch_json(touch: &TouchDriver, state_val: &serde_json::Value) {
         .get("double_tap_to_wake")
         .and_then(|v| v.as_bool())
         .unwrap_or(true);
-    let sampling = t
-        .get("sampling_rate")
-        .and_then(|v| v.as_str())
-        .unwrap_or("hz240");
     let edge_en = t
         .get("edge_filter_enabled")
         .and_then(|v| v.as_bool())
@@ -218,7 +215,6 @@ pub fn apply_touch_json(touch: &TouchDriver, state_val: &serde_json::Value) {
         .unwrap_or("standard");
 
     let _ = touch.set_mode(MODE_DOUBLETAP, i32::from(dt2w));
-    let _ = touch.set_mode(MODE_HTSR, i32::from(sampling == "hz500"));
     let _ = touch.set_mode(MODE_GAME, i32::from(game_en));
 
     let edge_val = if !edge_en {
@@ -326,6 +322,8 @@ fn set_locked(path: &str, locked: bool) {
     let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode));
 }
 
+static BOOSTED: AtomicBool = AtomicBool::new(false);
+
 fn apply_cpu(profile: &str, cpu_boost: bool, screen_on: bool) {
     // Unlock first so every change starts from a writable node.
     for path in &CPU_NODES[3..] {
@@ -342,6 +340,7 @@ fn apply_cpu(profile: &str, cpu_boost: bool, screen_on: bool) {
     };
     match boost.filter(|_| screen_on) {
         Some((hold, top, fg)) => {
+            BOOSTED.store(true, Ordering::Relaxed);
             for path in &CPU_NODES[..3] {
                 write_node(path, hold);
             }
@@ -354,9 +353,15 @@ fn apply_cpu(profile: &str, cpu_boost: bool, screen_on: bool) {
             }
         }
         None => {
-            for (path, value) in CPU_NODES.iter().zip(stock) {
+            for (path, value) in CPU_NODES[..3].iter().zip(stock) {
                 if let Some(value) = value {
                     write_node(path, value);
+                }
+            }
+            // Only undo our own boost; otherwise the system manages uclamp.
+            if BOOSTED.swap(false, Ordering::Relaxed) {
+                for path in &CPU_NODES[3..] {
+                    write_node(path, "0");
                 }
             }
         }

@@ -75,7 +75,12 @@ pub fn spawn() {
                     active,
                 )
             };
-            let wait = if enabled && !dropped {
+            if !enabled && !dropped {
+                std::thread::sleep(Duration::from_secs(2));
+                last_touch = Instant::now();
+                continue;
+            }
+            let wait = if !dropped {
                 timeout.saturating_sub(last_touch.elapsed()).clamp(Duration::from_millis(100), tick)
             } else {
                 tick
@@ -83,10 +88,13 @@ pub fn spawn() {
             let touched = wait_touch(&mut devices, wait);
             if touched {
                 last_touch = Instant::now();
+                if !dropped {
+                    // A swipe reports hundreds of times a second; one look is enough.
+                    std::thread::sleep(Duration::from_millis(250));
+                }
             }
             if dropped && (touched || !enabled) {
                 system_ctrl::pin_fps(active);
-                eprintln!("idle-fps: {active} Hz");
                 dropped = false;
             } else if enabled
                 && !dropped
@@ -96,7 +104,6 @@ pub fn spawn() {
                 && system_ctrl::gpu_busy_pct() < 25
             {
                 system_ctrl::pin_fps(60);
-                eprintln!("idle-fps: 60 Hz");
                 dropped = true;
             }
         }

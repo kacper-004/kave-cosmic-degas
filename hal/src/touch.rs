@@ -15,7 +15,6 @@ pub const MODE_AIM_SENSITIVITY: u16 = 4;
 pub const MODE_TAP_SENSITIVITY: u16 = 5;
 pub const MODE_EDGE_FILTER: u16 = 7;
 pub const MODE_DOUBLETAP: u16 = 14;
-pub const MODE_HTSR: u16 = 202; // 1 = 500Hz, 0 = 250Hz/240Hz
 
 #[repr(C)]
 #[derive(Clone)]
@@ -82,13 +81,10 @@ impl TouchDriver {
         data.len = 1;
         data.data[0] = (value.clamp(0, 255)) as u8;
         let rc = unsafe { libc::ioctl(fd, TOUCH_IOCTL, &mut data as *mut CommonData) };
-        eprintln!(
-            "touch: mode={mode} value={value} rc={rc} err={}",
-            if rc == 0 { 0 } else { std::io::Error::last_os_error().raw_os_error().unwrap_or(0) }
-        );
         if rc == 0 {
             return true;
         }
+        eprintln!("touch: mode={mode} value={value} failed: {}", std::io::Error::last_os_error());
         // If the panel fd went stale after a display/touch reset, drop & reopen once.
         if let Ok(mut guard) = self.fd.lock() {
             if let Some(old_fd) = guard.take() {

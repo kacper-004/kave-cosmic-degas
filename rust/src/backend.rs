@@ -1,11 +1,10 @@
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::fs;
-use std::os::fd::RawFd;
 use std::ptr;
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 
 use crate::state::{
-    CosmicAction, CosmicState, EdgeFilterLevel, TapMode, TelemetrySnapshot, TouchSamplingRate,
+    CosmicAction, CosmicState, TelemetrySnapshot,
 };
 
 const HAL_SERVICE_NAME: &str = "vendor.hoshikv.cosmic.ICosmic/default";
@@ -14,21 +13,6 @@ const TX_GET_STATE_JSON: u32 = 1;
 const TX_APPLY_ACTION_JSON: u32 = 2;
 const TX_GET_TELEMETRY_JSON: u32 = 3;
 const STATUS_OK: i32 = 0;
-
-// Direct /dev/xiaomi-touch fallback constants
-const TOUCH_PATH: &str = "/dev/xiaomi-touch";
-const TOUCH_ID_IOCTL: libc::Ioctl = 0x4000_5403u32 as libc::Ioctl;
-const TOUCH_IOCTL: libc::Ioctl = 0xc208_5400u32 as libc::Ioctl;
-
-#[repr(C)]
-struct CommonData {
-    id: u8,
-    cmd: u8,
-    mode: u16,
-    len: u16,
-    pad: u16,
-    data: [u8; 512],
-}
 
 #[repr(C)]
 struct AIBinder {
@@ -213,99 +197,6 @@ fn hal_transact_string(code: u32, payload: Option<&str>) -> Option<String> {
     String::from_utf8(buf).ok()
 }
 
-static TOUCH_FD: OnceLock<Mutex<Option<RawFd>>> = OnceLock::new();
-
-fn direct_touch_ioctl(mode: u16, value: i32) -> bool {
-    let lock = TOUCH_FD.get_or_init(|| Mutex::new(None));
-    let Ok(mut guard) = lock.lock() else {
-        return false;
-    };
-    let fd = match *guard {
-        Some(existing) => existing,
-        None => {
-            let Ok(path) = CString::new(TOUCH_PATH) else {
-                return false;
-            };
-            let opened = unsafe { libc::open(path.as_ptr(), libc::O_RDWR | libc::O_CLOEXEC) };
-            if opened < 0 {
-                return false;
-            }
-            let _ = unsafe { libc::ioctl(opened, TOUCH_ID_IOCTL, 0i32) };
-            *guard = Some(opened);
-            opened
-        }
-    };
-    let mut data = CommonData {
-        id: 0,
-        cmd: 0,
-        mode,
-        len: 1,
-        pad: 0,
-        data: [0; 512],
-    };
-    data.data[0] = value.clamp(0, 255) as u8;
-    let rc = unsafe { libc::ioctl(fd, TOUCH_IOCTL, &mut data as *mut CommonData) };
-    rc == 0
-}
-
-fn direct_apply_touch_action(state: &CosmicState, action: &CosmicAction) -> bool {
-    let t = &state.touch;
-    match action {
-        CosmicAction::SetDoubleTapToWake { .. } => {
-            direct_touch_ioctl(14, i32::from(t.double_tap_to_wake))
-        }
-        CosmicAction::SetSamplingRate { .. } => {
-            direct_touch_ioctl(202, i32::from(t.sampling_rate == TouchSamplingRate::Hz500))
-        }
-        CosmicAction::SetTouchGameEnabled { .. } => {
-            let a = direct_touch_ioctl(0, i32::from(t.touch_game_enabled));
-            let b = direct_touch_ioctl(202, i32::from(t.sampling_rate == TouchSamplingRate::Hz500));
-            a || b
-        }
-        CosmicAction::SetEdgeFilterEnabled { .. } | CosmicAction::SetEdgeFilterLevel { .. } => {
-            let edge_val = if !t.edge_filter_enabled {
-                0
-            } else {
-                match t.edge_filter_level {
-                    EdgeFilterLevel::Off => 0,
-                    EdgeFilterLevel::Narrow => 1,
-                    EdgeFilterLevel::Medium => 2,
-                    EdgeFilterLevel::Wide => 3,
-                    EdgeFilterLevel::GamingLock => 4,
-                }
-            };
-            direct_touch_ioctl(7, edge_val)
-        }
-        CosmicAction::SetTouchAimEnabled { .. } | CosmicAction::SetTouchAimStrength { .. } => {
-            let aim_val = if t.touch_aim_enabled {
-                ((i32::from(t.touch_aim_strength).clamp(1, 100) + 19) / 20).clamp(1, 5)
-            } else {
-                0
-            };
-            direct_touch_ioctl(4, aim_val)
-        }
-        CosmicAction::SetTapMode { .. } => {
-            let tap_val = match t.tap_mode {
-                TapMode::Standard => 0,
-                TapMode::SingleTap => 1,
-                TapMode::FastTap => 2,
-                TapMode::Precision => 3,
-            };
-            direct_touch_ioctl(5, tap_val)
-        }
-        CosmicAction::SetExpertSensitivity { .. } => {
-            direct_touch_ioctl(2, i32::from(t.expert_sensitivity).clamp(1, 5))
-        }
-        CosmicAction::SetTouchTolerance { .. } => {
-            direct_touch_ioctl(3, i32::from(t.touch_tolerance).clamp(0, 10))
-        }
-        CosmicAction::SetPerformanceProfile { .. } => {
-            direct_touch_ioctl(202, i32::from(t.sampling_rate == TouchSamplingRate::Hz500))
-        }
-        _ => std::path::Path::new(TOUCH_PATH).exists(),
-    }
-}
-
 fn read_int_from_node(path: &str) -> Option<i32> {
     let raw = fs::read_to_string(path).ok()?;
     raw.split(|c: char| !c.is_ascii_digit() && c != '-')
@@ -367,7 +258,7 @@ fn read_board_temp_c() -> f32 {
 pub trait HardwareBackend: Send + Sync {
     fn detect_mode(&self) -> &'static str;
     fn load_initial(&self) -> Option<CosmicState>;
-    fn sync(&self, state: &CosmicState, action: &CosmicAction) -> &'static str;
+    fn sync(&self, state: &CosmicState, _action: &CosmicAction) -> &'static str;
     fn read_telemetry(&self) -> TelemetrySnapshot;
 }
 
@@ -378,9 +269,6 @@ impl HardwareBackend for CosmicHardwareBackend {
         if hal_transact_string(TX_GET_STATE_JSON, None).is_some() {
             return "aidl_hal";
         }
-        if std::path::Path::new(TOUCH_PATH).exists() {
-            return "direct_ioctl";
-        }
         "simulated_stub"
     }
 
@@ -389,14 +277,11 @@ impl HardwareBackend for CosmicHardwareBackend {
         serde_json::from_str::<CosmicState>(&raw).ok()
     }
 
-    fn sync(&self, state: &CosmicState, action: &CosmicAction) -> &'static str {
+    fn sync(&self, state: &CosmicState, _action: &CosmicAction) -> &'static str {
         if let Ok(json) = serde_json::to_string(state) {
             if hal_transact_string(TX_APPLY_ACTION_JSON, Some(&json)).is_some() {
                 return "aidl_hal";
             }
-        }
-        if direct_apply_touch_action(state, action) {
-            return "direct_ioctl";
         }
         "simulated_stub"
     }
@@ -428,7 +313,7 @@ impl HardwareBackend for CosmicHardwareBackend {
             active_sconfig: read_int_from_node("/sys/class/thermal/thermal_message/sconfig")
                 .unwrap_or(0),
             frozen_procs: 0,
-            touch_ioctl_ok: std::path::Path::new(TOUCH_PATH).exists(),
+            touch_ioctl_ok: false,
             hal_connected: false,
             hal_version: "direct".to_string(),
         }

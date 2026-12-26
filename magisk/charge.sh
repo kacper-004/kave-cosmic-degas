@@ -72,5 +72,5 @@ trap 'stock; exit 0' INT TERM HUP
 while :; do
   step
   [ -n "$ONCE" ] && break
-  sleep $TICK
+  if [ "$eff" = auto ] && [ $hot = 0 ]; then sleep $((TICK * 3)); else sleep $TICK; fi
 done

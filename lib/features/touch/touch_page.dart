@@ -50,12 +50,46 @@ class TouchPage extends StatelessWidget {
                     value: touch.doubleTapToWake,
                     onChanged: controller.setDoubleTapToWake,
                   ),
-                  CosmicSwitchTile(
-                    icon: Icons.sports_esports_rounded,
-                    title: 'Touch Game',
-                    subtitle: 'Low-latency gaming touch',
-                    value: touch.touchGameEnabled,
-                    onChanged: controller.setTouchGameEnabled,
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            CosmicIconBadge(
+                              icon: Icons.speed_rounded,
+                              active: touch.touchGameEnabled,
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Touch Sampling Rate',
+                                    style: theme.textTheme.titleMedium
+                                        ?.copyWith(fontSize: 15),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '240 Hz saves power, 480 Hz is game mode',
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        CosmicPillSelector<bool>(
+                          options: const [false, true],
+                          selected: touch.touchGameEnabled,
+                          labelBuilder: (high) => high ? '480 Hz' : '240 Hz',
+                          onSelected: controller.setTouchGameEnabled,
+                        ),
+                      ],
+                    ),
                   ),
                   CosmicSliderTile(
                     icon: Icons.gps_fixed_rounded,

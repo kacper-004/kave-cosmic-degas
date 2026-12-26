@@ -31,10 +31,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.touch.doubleTapToWake, isFalse);
 
-    // Scroll down to Touch Game and toggle it on
-    await tester.ensureVisible(find.text('Touch Game'));
+    // Scroll down to the sampling rate picker and select 480 Hz
+    await tester.ensureVisible(find.text('480 Hz'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Touch Game'));
+    await tester.tap(find.text('480 Hz'));
     await tester.pumpAndSettle();
     expect(controller.touch.touchGameEnabled, isTrue);
   });
